@@ -390,6 +390,13 @@ function updateGlobalBackBar() {
       if (btn) btn.title = `返回上级 (${topFolder?.title || '目录'}) [Esc]`;
       return;
     }
+    if (view === 'settings' && state._settingsInSubpage) {
+      const lbl = $('global-nav-back-label');
+      const btn = $('btn-global-nav-back');
+      if (lbl) lbl.textContent = '返回 · 设置总览';
+      if (btn) btn.title = '返回设置总览 [Esc]';
+      return;
+    }
     const prev = state.navHistory[state.navHistory.length - 1];
     const targetName = describeNavSnapshot(prev);
     const btn = $('btn-global-nav-back');
@@ -477,6 +484,11 @@ function activateSettingsTab(tabName, recordHistory = false) {
 
 function navigateBackStep() {
   if (state.currentView === 'player') return false;
+  if (state.currentView === 'settings' && state._settingsInSubpage) {
+    showSettingsOverview();
+    updateGlobalBackBar();
+    return true;
+  }
   if (state.currentView === 'home' && Array.isArray(state.folderStack) && state.folderStack.length > 0) {
     return popHomeFolderStep();
   }
