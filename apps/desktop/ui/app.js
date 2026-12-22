@@ -611,6 +611,17 @@ function switchView(viewName, opts = {}) {
     btn.classList.toggle('active', btn.dataset.view === viewName);
   });
 
+  const isMusicView = actualView === 'music';
+  const topSwitchBtn = $('btn-topbar-music-switch');
+  const topAddSubBtn = $('btn-topbar-add-sub');
+  const topImportMusicBtn = $('btn-topbar-import-music');
+  if (topSwitchBtn) {
+    topSwitchBtn.textContent = isMusicView ? '▶ 影视中心' : '♪ 音乐中心';
+    topSwitchBtn.classList.toggle('active', isMusicView);
+  }
+  if (topAddSubBtn) topAddSubBtn.classList.toggle('hidden', isMusicView);
+  if (topImportMusicBtn) topImportMusicBtn.classList.toggle('hidden', !isMusicView);
+
   if (actualView === 'settings' && !fromBack) {
     showSettingsOverview();
   }
@@ -662,7 +673,7 @@ function exitPlayerVisualMode() {
   invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false, hudVisible: true }).catch(() => {}); invoke('window_set_fullscreen', { fullscreen: false }).catch(() => {}); if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); } document.body.style.cursor = ''; document.documentElement.style.cursor = '';
 }
 
-window.addEventListener('keydown', (e) => { if (state.currentView === 'player' || isPlayerInputFocused()) return; if (e.key === 'Escape') { invoke('window_set_fullscreen', { fullscreen: false }).catch(() => {}); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } else if (e.key === 'F11') { e.preventDefault(); toggleFullscreenSafe(); } }); let fullscreenToggleLocked = false; async function toggleFullscreenSafe() { if (fullscreenToggleLocked) return; fullscreenToggleLocked = true; try { if (document.fullscreenElement) { await document.exitFullscreen(); } else { await invoke('window_toggle_fullscreen'); } } catch {} requestAnimationFrame(() => syncViewportToNative()); setTimeout(() => syncViewportToNative(), 120); setTimeout(() => syncViewportToNative(), 320); setTimeout(() => { fullscreenToggleLocked = false; }, 350); } function clearPlayerHudTimer() {
+window.addEventListener('keydown', (e) => { if (state.currentView === 'player' || isPlayerInputFocused()) return; if (e.key === 'Escape') { invoke('window_set_fullscreen', { fullscreen: false }).catch(() => {}); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } else if (e.key === 'F11') { e.preventDefault(); toggleFullscreenSafe(); } }); let fullscreenToggleLocked = false; async function toggleFullscreenSafe() { if (fullscreenToggleLocked) return; fullscreenToggleLocked = true; try { if (document.fullscreenElement) { await document.exitFullscreen(); } else { await invoke('window_toggle_fullscreen'); } } catch {} document.body.style.cursor = ''; document.documentElement.style.cursor = ''; $('view-player')?.classList.remove('hud-hidden', 'clean-hud'); $('player-viewport')?.classList.remove('hud-hidden'); document.body.classList.remove('player-hud-hidden', 'player-clean-hud'); requestAnimationFrame(() => syncViewportToNative()); setTimeout(() => syncViewportToNative(), 120); setTimeout(() => syncViewportToNative(), 320); setTimeout(() => { fullscreenToggleLocked = false; }, 350); } function clearPlayerHudTimer() {
   if (state.hudHideTimer) {
     clearTimeout(state.hudHideTimer);
     state.hudHideTimer = null;
@@ -6661,6 +6672,10 @@ function enterMusicVisualMode(req) {
   state.musicVisualToken = token;
   const stage = $('music-visual-stage');
   if (stage) stage.classList.remove('hidden');
+  $('view-player')?.classList.add('music-audio-mode');
+  $('view-player')?.classList.remove('hud-hidden', 'clean-hud');
+  document.body.style.cursor = '';
+  document.documentElement.style.cursor = '';
   if (typeof startDesktopMusicViz === 'function') startDesktopMusicViz(req);
   if (typeof refreshDesktopMusicControls === 'function') refreshDesktopMusicControls();
   if (typeof _syncMusicFavButtons === 'function') _syncMusicFavButtons();
@@ -6713,6 +6728,7 @@ function exitMusicVisualMode() {
   state.musicActiveLyricIdx = -1;
   const stage = $('music-visual-stage');
   if (stage) stage.classList.add('hidden');
+  $('view-player')?.classList.remove('music-audio-mode');
   if (typeof stopDesktopMusicViz === 'function') stopDesktopMusicViz();
   if (wasActive && state.currentView === 'player') {
     syncViewportToNative();
@@ -7340,6 +7356,7 @@ function minimizeMusicPlayerVisuals() {
   clearPlayerHudTimer();
   const stage = $('music-visual-stage');
   if (stage) stage.classList.add('hidden');
+  $('view-player')?.classList.remove('music-audio-mode');
   if (typeof stopDesktopMusicViz === 'function') stopDesktopMusicViz();
   document.body.classList.remove('player-embedded-active', 'player-clean-hud', 'player-hud-hidden');
   invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false, hudVisible: true }).catch(() => {});
@@ -8396,6 +8413,18 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
         if (input) input.value = kw;
         if (typeof searchMusicHub === 'function') searchMusicHub();
       });
+    });
+
+    // 右上角音乐中心切换与导入音源胶囊绑定
+    $('btn-topbar-music-switch')?.addEventListener('click', () => {
+      if (state.currentView === 'music') {
+        switchView('home');
+      } else {
+        switchView('music');
+      }
+    });
+    $('btn-topbar-import-music')?.addEventListener('click', () => {
+      $('btn-music-hub-import')?.click();
     });
 
     // 退出桌面端软件时自动停止音乐播放器

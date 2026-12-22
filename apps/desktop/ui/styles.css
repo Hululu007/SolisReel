@@ -4937,3 +4937,137 @@ html[data-motion="off"] .btn-gold::after { display: none; }
   background: linear-gradient(135deg, #0ea5e9, #6366f1) !important;
   border-color: transparent !important;
 }
+
+
+/* ===== 右上角顶栏胶囊统一尺寸（音乐中心切换 + 添加订阅 / 导入音源） ===== */
+.topbar-right-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.topbar-pill-btn {
+  height: 38px !important;
+  min-width: 112px !important;
+  padding: 0 18px !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  border-radius: 999px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  white-space: nowrap !important;
+}
+.topbar-pill-btn.hidden {
+  display: none !important;
+}
+
+/* ===== 音乐中心：顶部 4 Tab 与刷新同尺寸 + 音源/线路胶囊放大 2 倍 ===== */
+#view-music .music-hub-tabs {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+}
+#view-music .music-hub-tab,
+#view-music #btn-music-hub-refresh {
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 18px !important;
+  font-size: 14.5px !important;
+  font-weight: 700 !important;
+  border-radius: 999px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 18%, transparent) !important;
+  background: var(--bg-card) !important;
+  color: var(--text-primary) !important;
+  white-space: nowrap !important;
+}
+#view-music .music-hub-tab.active {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1) !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.30) !important;
+}
+#view-music .music-hub-sources {
+  gap: 12px !important;
+  padding: 10px 2px 12px !important;
+}
+#view-music .music-hub-sources button,
+#view-music .music-source-pill,
+#view-music .music-src-pill {
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  min-height: 48px !important;
+  padding: 11px 24px !important;
+  border-radius: 999px !important;
+}
+#view-music .music-hub-subbar {
+  gap: 12px !important;
+  padding: 6px 2px 12px !important;
+}
+#view-music .music-hub-subbar-label {
+  font-size: 16px !important;
+  font-weight: 800 !important;
+}
+#view-music .music-hub-subbar button,
+#view-music .music-cat-pill,
+#view-music .music-line-pill {
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  min-height: 46px !important;
+  padding: 10px 22px !important;
+  border-radius: 999px !important;
+}
+#view-music .music-quick-pill {
+  font-size: 15px !important;
+  padding: 9px 18px !important;
+}
+
+/* ===== 音乐播放界面：海报与歌词严格居中 + 隐藏视频顶部/底部按钮 + 永不隐藏鼠标 ===== */
+#view-player.music-audio-mode,
+#view-player.music-audio-mode .player-viewport,
+#view-player.music-audio-mode #music-visual-stage {
+  cursor: default !important;
+}
+#view-player.music-audio-mode .player-top-right,
+#view-player.music-audio-mode .player-icon-bar,
+#view-player.music-audio-mode .player-popover {
+  display: none !important;
+}
+#view-player.music-audio-mode .player-top-hud {
+  background: transparent !important;
+  pointer-events: auto !important;
+}
+#view-player.music-audio-mode .player-bottom-hud {
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent) !important;
+  padding-bottom: 14px !important;
+}
+#music-visual-stage .music-visual-content {
+  width: auto !important;
+  max-width: min(1040px, 92%) !important;
+  margin: 0 auto !important;
+  justify-content: center !important;
+  align-items: center !important;
+  gap: 64px !important;
+}
+#music-visual-stage .music-visual-left {
+  flex: 0 0 340px !important;
+  align-items: center !important;
+  text-align: center !important;
+}
+#music-visual-stage .music-visual-right {
+  flex: 0 1 460px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  text-align: center !important;
+}
+#music-visual-stage .music-lyrics-scroll,
+#music-visual-stage .music-lyric-line {
+  text-align: center !important;
+  justify-content: center !important;
+}

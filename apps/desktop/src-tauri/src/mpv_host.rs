@@ -1138,8 +1138,18 @@ impl MpvHost {
         {
             let hide_cursor = visible && w > 0 && h > 0 && !hud_visible;
             if hide_cursor != CANVAS_CURSOR_HIDDEN.load(Ordering::Relaxed) {
+                CANVAS_CURSOR_HIDDEN.store(hide_cursor, Ordering::Relaxed);
                 if let Some(inst) = guard.instance.as_ref() {
                     inst.set_prop_str("cursor-autohide", if hide_cursor { "always" } else { "no" });
+                }
+            }
+            if !visible {
+                CANVAS_CURSOR_HIDDEN.store(false, Ordering::Relaxed);
+                unsafe {
+                    let cur = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
+                    if !cur.is_null() {
+                        SetCursor(cur);
+                    }
                 }
             }
             if let Some(hwnd) = guard.embedded_hwnd {
