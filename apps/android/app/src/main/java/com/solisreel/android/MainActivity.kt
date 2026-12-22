@@ -1497,133 +1497,144 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                     showMusicPlayer = true
                 }
             )        }        }
-    if (showMusicHub) {
-        MusicHubScreen(
-            onBack = {
-                MusicPlaybackManager.stopAndDismiss()
-                showMusicPlayer = false
-                showMusicHub = false
-            },
-            onOpenImport = {
-                showMusicImportDialog = true
-            },
-            onStartMusicSession = {
-                showMusicPlayer = true
-            },
-            onOpenMiniPlayer = {
-                showMusicPlayer = true
-            },
-            onSourcesChanged = {
-                musicRefreshTick++
-                homeRefreshTick++
-            },
-            refreshKey = musicRefreshTick,
-            isFullPlayerOpen = showMusicPlayer
-        )
-    }
-    if (showMusicImportDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!importingMusicSub) showMusicImportDialog = false },
-            title = { Text("导入音乐音源") },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    Text(
-                        text = "仅用于音乐中心（支持洛雪音源 .js 链接或本地 .js 文件，与视频源彻底隔离）",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = musicImportName,
-                        onValueChange = { musicImportName = it },
-                        label = { Text("音源分组名称（可选，默认：音乐音源）") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = musicImportUrl,
-                        onValueChange = { musicImportUrl = it },
-                        label = { Text("在线音源链接（.js / 音乐订阅地址）") },
-                        singleLine = false,
-                        minLines = 2,
-                        maxLines = 4,
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedButton(
-                        enabled = !importingMusicSub,
-                        onClick = { musicLocalPicker.launch(arrayOf("*/*")) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("从本地文件导入洛雪音源 (.js / .json)")
-                    }
+    if (showMusicHub || showMusicPlayer) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = {
+                if (showMusicPlayer) {
+                    showMusicPlayer = false
+                } else {
+                    MusicPlaybackManager.stopAndDismiss()
+                    showMusicHub = false
                 }
             },
-            confirmButton = {
-                TextButton(
-                    enabled = !importingMusicSub && musicImportUrl.isNotBlank(),
-                    onClick = {
-                        val urlText = musicImportUrl.trim()
-                        val groupLabel = musicImportName.trim().let {
-                            if (it.isBlank()) "音乐音源" else if (isAudioMusicSource(it)) it else "音乐·$it"
+            properties = androidx.compose.ui.window.DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (showMusicHub) {
+                    MusicHubScreen(
+                        onBack = {
+                            MusicPlaybackManager.stopAndDismiss()
+                            showMusicPlayer = false
+                            showMusicHub = false
+                        },
+                        onOpenImport = {
+                            showMusicImportDialog = true
+                        },
+                        onStartMusicSession = {
+                            showMusicPlayer = true
+                        },
+                        onOpenMiniPlayer = {
+                            showMusicPlayer = true
+                        },
+                        onSourcesChanged = {
+                            musicRefreshTick++
+                            homeRefreshTick++
+                        },
+                        refreshKey = musicRefreshTick,
+                        isFullPlayerOpen = showMusicPlayer
+                    )
+                }
+                if (showMusicPlayer) {
+                    MusicPlayerScreen(
+                        onMinimize = { showMusicPlayer = false },
+                        onSwitchToVideoMode = { sess ->
+                            MusicPlaybackManager.stopAndDismiss()
+                            showMusicPlayer = false
+                            showMusicHub = false
+                            forceVideoForNextSession = true
+                            activePlayer = sess
                         }
-                        scope.launch {
-                            importingMusicSub = true
-                            runCatching {
-                                val res = withContext(Dispatchers.IO) {
-                                    SolisNative.call("import_subscription", JSONObject().apply {
-                                        put("url", urlText)
-                                        put("name", groupLabel)
-                                    }) as? JSONObject
+                    )
+                }
+                if (showMusicImportDialog) {
+                    AlertDialog(
+                        onDismissRequest = { if (!importingMusicSub) showMusicImportDialog = false },
+                        title = { Text("导入音乐音源") },
+                        text = {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                Text(
+                                    text = "仅用于音乐中心（支持洛雪音源 .js 链接或本地 .js 文件，与视频源彻底隔离）",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedTextField(
+                                    value = musicImportName,
+                                    onValueChange = { musicImportName = it },
+                                    label = { Text("音源分组名称（可选，默认：音乐音源）") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = musicImportUrl,
+                                    onValueChange = { musicImportUrl = it },
+                                    label = { Text("在线音源链接（.js / 音乐订阅地址）") },
+                                    singleLine = false,
+                                    minLines = 2,
+                                    maxLines = 4,
+                                    textStyle = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedButton(
+                                    enabled = !importingMusicSub,
+                                    onClick = { musicLocalPicker.launch(arrayOf("*/*")) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("从本地文件导入洛雪音源 (.js / .json)")
                                 }
-                                val cnt = res?.optInt("source_count", res.optInt("sources_added", 0)) ?: 0
-                                Toast.makeText(context, "音源导入成功：共 $cnt 条", Toast.LENGTH_SHORT).show()
-                                musicImportName = ""
-                                musicImportUrl = ""
-                                showMusicImportDialog = false
-                                musicRefreshTick++
-                                homeRefreshTick++
-                            }.onFailure {
-                                Toast.makeText(context, "音源导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
                             }
-                            importingMusicSub = false
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = !importingMusicSub && musicImportUrl.isNotBlank(),
+                                onClick = {
+                                    val urlText = musicImportUrl.trim()
+                                    val groupLabel = musicImportName.trim().let {
+                                        if (it.isBlank()) "音乐音源" else if (isAudioMusicSource(it)) it else "音乐·$it"
+                                    }
+                                    scope.launch {
+                                        importingMusicSub = true
+                                        runCatching {
+                                            val res = withContext(Dispatchers.IO) {
+                                                SolisNative.call("import_subscription", JSONObject().apply {
+                                                    put("url", urlText)
+                                                    put("name", groupLabel)
+                                                }) as? JSONObject
+                                            }
+                                            val cnt = res?.optInt("source_count", res.optInt("sources_added", 0)) ?: 0
+                                            Toast.makeText(context, "音源导入成功：共 $cnt 条", Toast.LENGTH_SHORT).show()
+                                            musicImportName = ""
+                                            musicImportUrl = ""
+                                            showMusicImportDialog = false
+                                            musicRefreshTick++
+                                            homeRefreshTick++
+                                        }.onFailure {
+                                            Toast.makeText(context, "音源导入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                                        }
+                                        importingMusicSub = false
+                                    }
+                                }
+                            ) {
+                                Text(if (importingMusicSub) "导入中..." else "导入在线音源")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(enabled = !importingMusicSub, onClick = { showMusicImportDialog = false }) {
+                                Text("取消")
+                            }
                         }
-                    }
-                ) {
-                    Text(if (importingMusicSub) "导入中..." else "导入在线音源")
-                }
-            },
-            dismissButton = {
-                TextButton(enabled = !importingMusicSub, onClick = { showMusicImportDialog = false }) {
-                    Text("取消")
+                    )
                 }
             }
-        )
-    }
-    androidx.compose.animation.AnimatedContent(
-        targetState = showMusicPlayer,
-        transitionSpec = {
-            (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240)) +
-                androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 4 }) togetherWith
-                (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)) +
-                    androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(220)) { it / 4 })
-        },
-        label = "music_player_overlay_transition"
-    ) { musicOpen ->
-        if (musicOpen) {
-            MusicPlayerScreen(
-                onMinimize = { showMusicPlayer = false },
-                onSwitchToVideoMode = { sess ->
-                    MusicPlaybackManager.stopAndDismiss()
-                    showMusicPlayer = false
-                    forceVideoForNextSession = true
-                    activePlayer = sess
-                }
-            )
         }
     }
     }}
