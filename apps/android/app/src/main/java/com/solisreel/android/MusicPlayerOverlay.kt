@@ -1921,7 +1921,7 @@ fun MusicPlayerScreen(
                 }
                 val queueTotalPages = ((episodes.size + MUSIC_TRACK_PAGE_SIZE - 1) / MUSIC_TRACK_PAGE_SIZE).coerceAtLeast(1)
                 var queuePage by remember(showQueueSheet, episodes.size, state.currentIndex) {
-                    mutableIntStateOf((state.currentIndex / MUSIC_TRACK_PAGE_SIZE).coerceIn(0, queueTotalPages - 1))
+                    mutableStateOf((state.currentIndex / MUSIC_TRACK_PAGE_SIZE).coerceIn(0, queueTotalPages - 1))
                 }
                 val safeQueuePage = queuePage.coerceIn(0, queueTotalPages - 1)
                 val queueStart = safeQueuePage * MUSIC_TRACK_PAGE_SIZE
@@ -1934,7 +1934,7 @@ fun MusicPlayerScreen(
                         totalCount = episodes.size,
                         currentPage = safeQueuePage,
                         mt = rememberMusicThemePalette(),
-                        isTv = isTvPlayer,
+                        isTv = com.solisreel.android.tv.TvMode.isTv(context),
                         onSelectPage = { p ->
                             queuePage = p
                             queueScope.launch { queueListState.scrollToItem(0) }
@@ -2413,7 +2413,7 @@ fun MusicHubScreen(
     var inlineBoardPoster by remember { mutableStateOf("") }
     var inlineBoardRoutes by remember { mutableStateOf<List<VodRoute>>(emptyList()) }
     var inlineBoardRouteIdx by remember { mutableStateOf(0) }
-    var inlineBoardPage by remember { mutableIntStateOf(0) }
+    var inlineBoardPage by remember { mutableStateOf(0) }
     var inlineBoardLoading by remember { mutableStateOf(false) }
     var isRightSearchList by remember { mutableStateOf(false) }
     var showSourceMenu by remember { mutableStateOf(false) }
@@ -2427,9 +2427,9 @@ fun MusicHubScreen(
     var detailPoster by remember { mutableStateOf("") }
     var detailRoutes by remember { mutableStateOf<List<VodRoute>>(emptyList()) }
     var detailRouteIdx by remember { mutableStateOf(0) }
-    var detailPage by remember { mutableIntStateOf(0) }
-    var favPage by remember { mutableIntStateOf(0) }
-    var playlistPage by remember { mutableIntStateOf(0) }
+    var detailPage by remember { mutableStateOf(0) }
+    var favPage by remember { mutableStateOf(0) }
+    var playlistPage by remember { mutableStateOf(0) }
     var activeHubTab by remember { mutableStateOf(0) } // 0=发现, 1=搜索, 2=我的, 3=音源
     var mySubTab by remember { mutableStateOf(0) } // 0=我的收藏, 1=自建歌单
     var hubVizStyle by remember { mutableStateOf(loadVisualizerStyle(context)) }
