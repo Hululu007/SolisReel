@@ -1517,7 +1517,8 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                 musicRefreshTick++
                 homeRefreshTick++
             },
-            refreshKey = musicRefreshTick
+            refreshKey = musicRefreshTick,
+            isFullPlayerOpen = showMusicPlayer
         )
     }
     if (showMusicImportDialog) {

@@ -2241,7 +2241,8 @@ fun MusicHubScreen(
     onStartMusicSession: (PlayerSession) -> Unit,
     onOpenMiniPlayer: () -> Unit = {},
     onSourcesChanged: () -> Unit = {},
-    refreshKey: Int = 0
+    refreshKey: Int = 0,
+    isFullPlayerOpen: Boolean = false
 ) {
     val mt = rememberMusicThemePalette()
     val context = LocalContext.current
@@ -2747,6 +2748,14 @@ fun MusicHubScreen(
         val frHubSongFirst = remember { FocusRequester() }
         val frHubMiniBar = remember { FocusRequester() }
         val frHubBottomNav = remember { FocusRequester() }
+        LaunchedEffect(isTvHubGlobal, isFullPlayerOpen, musicPlayState.active, detailCard) {
+            if (isTvHubGlobal && !isFullPlayerOpen && musicPlayState.active && detailCard == null) {
+                for (waitMs in listOf(120L, 220L)) {
+                    kotlinx.coroutines.delay(waitMs)
+                    if (runCatching { frHubMiniBar.requestFocus(); true }.getOrDefault(false)) break
+                }
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -2851,7 +2860,13 @@ fun MusicHubScreen(
                                 .border(1.dp, mt.accent.copy(alpha = 0.45f), CircleShape)
                                 .then(
                                     if (isTvHubGlobal && activeHubTab == 0 && musicSources.isNotEmpty()) {
-                                        Modifier.focusProperties { down = frHubLine }
+                                        Modifier
+                                            .focusProperties { down = frHubLine }
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                                    runCatching { frHubLine.requestFocus(); true }.getOrDefault(false)
+                                                } else false
+                                            }
                                     } else Modifier
                                 )
                                 .musicTvFocusable(cornerRadius = 999.dp) { onOpenImport() }
