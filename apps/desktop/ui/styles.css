@@ -4567,9 +4567,9 @@ html[data-motion="off"] .btn-gold::after { display: none; }
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: calc(100vh - 250px);
-  overflow-y: auto;
-  padding-right: 4px;
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
 }
 .music-hub-board-rail.hidden {
   display: none !important;
@@ -4868,6 +4868,10 @@ html[data-motion="off"] .btn-gold::after { display: none; }
   width: 224px !important;
   min-width: 224px !important;
   gap: 8px !important;
+  max-height: none !important;
+  height: auto !important;
+  overflow: visible !important;
+  padding-right: 0 !important;
 }
 #view-music .music-hub-board-rail button,
 #view-music .music-board-item {
