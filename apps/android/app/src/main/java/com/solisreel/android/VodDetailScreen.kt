@@ -254,56 +254,6 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
     }
 }
 
-    if (BuildConfig.IS_NEXT_UI) {
-        com.solisreel.android.next.NextVodDetailFullScreen(
-            detail = detail,
-            playButtonText = playButtonText,
-            mergedMetaTags = mergedMetaTags,
-            displaySynopsis = displaySynopsis,
-            displayCast = displayCast,
-            isFavorite = isFavorite,
-            onToggleFavorite = {
-                isFavorite = PlayerPrefs.toggleFavorite(
-                    context,
-                    FavoriteVod(
-                        id = detail.id,
-                        sourceKey = detail.sourceKey,
-                        title = detail.title,
-                        poster = detail.poster,
-                        savedAt = System.currentTimeMillis()
-                    )
-                )
-            },
-            routes = routes,
-            safeRouteIndex = safeRouteIndex,
-            onSelectRoute = { idx ->
-                selectedRouteIndex = idx
-                selectedEpisodeIndex = 0
-                selectedPageIndex = 0
-            },
-            episodes = episodes,
-            safeEpisodeIndex = safeEpisodeIndex,
-            isLoadingRoutes = isLoadingRoutes,
-            onPlayMain = {
-                val r = currentRoute ?: return@NextVodDetailFullScreen
-                if (episodes.isNotEmpty()) {
-                    val targetIdx = safeEpisodeIndex.coerceIn(0, episodes.lastIndex)
-                    onPlayEpisode(r.name, episodes, targetIdx)
-                }
-            },
-            onPlayEpIndex = { idx ->
-                val r = currentRoute ?: return@NextVodDetailFullScreen
-                if (idx in episodes.indices) {
-                    selectedEpisodeIndex = idx
-                    onPlayEpisode(r.name, episodes, idx)
-                }
-            },
-            onQuickSearch = onQuickSearch,
-            onBack = onBack
-        )
-        return
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()

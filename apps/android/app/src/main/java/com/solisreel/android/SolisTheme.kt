@@ -872,14 +872,6 @@ fun SolisGlassCard(
     cornerRadius: Dp = 20.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    if (BuildConfig.IS_NEXT_UI) {
-        com.solisreel.android.next.NextGlassCard(
-            modifier = modifier,
-            cornerRadius = if (cornerRadius < 20.dp) 20.dp else cornerRadius,
-            content = content
-        )
-        return
-    }
     val shape = RoundedCornerShape(cornerRadius)
     Surface(
         modifier = modifier,
