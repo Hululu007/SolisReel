@@ -793,7 +793,7 @@ private fun MusicSpectrumOverlay(
 ) {
     if (style == MusicVisualizerStyle.OFF || style == MusicVisualizerStyle.RING) return
     val (phase, energy) = rememberVisualizerPhase(isPlaying)
-    val peakLevels = remember { FloatArray(32) { 0f } }
+    val peakLevels = remember { FloatArray(96) { 0f } }
 
     Canvas(modifier = modifier) {
         val w = size.width
@@ -802,7 +802,7 @@ private fun MusicSpectrumOverlay(
 
         when (style) {
             MusicVisualizerStyle.BARS -> {
-                val count = 32
+                val count = (w / 14.dp.toPx()).toInt().coerceIn(32, 84)
                 val gap = 4.dp.toPx()
                 val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(3f)
                 for (i in 0 until count) {
@@ -843,9 +843,9 @@ private fun MusicSpectrumOverlay(
                     Triple(Color(0x44FFE699), 0.72f, 3.5f)
                 )
                 val centerY = h * 0.56f
+                val steps = if (w > 600.dp.toPx()) 96 else 48
                 for ((color, freqScale, phaseOff) in layers) {
                     val path = Path()
-                    val steps = 48
                     for (i in 0..steps) {
                         val t = i.toFloat() / steps
                         val x = t * w
@@ -865,7 +865,7 @@ private fun MusicSpectrumOverlay(
             }
 
             MusicVisualizerStyle.PARTICLES -> {
-                val count = 28
+                val count = (w / 22.dp.toPx()).toInt().coerceIn(28, 64)
                 for (i in 0 until count) {
                     val frac = (i + 0.5f) / count
                     val drift = (phase * (0.28f + (i % 5) * 0.07f) + i * 0.37f) % 1f
@@ -1295,153 +1295,160 @@ fun MusicPlayerScreen(
                             }
                         }
                     } else if (landscapeMode) {
-                        // 横屏双栏：左侧放大动态旋转封面 + 右侧大字号同步滚动歌词（横屏端/TV/车机/平板通用）
+                        // 横屏双栏：上方（左侧旋转封面 + 右侧同步滚动歌词）+ 底部横跨全屏宽幅律动频谱
                         val isLargeLandscape = playerCfg.screenWidthDp >= 780 || isTvPlayer
-                        Row(
+                        val hasBottomWideViz = vizStyle != MusicVisualizerStyle.OFF && vizStyle != MusicVisualizerStyle.RING
+                        Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = if (isLargeLandscape) 16.dp else 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(if (isLargeLandscape) 36.dp else 24.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = if (isLargeLandscape) 16.dp else 8.dp, vertical = 4.dp)
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier
-                                    .weight(0.45f)
-                                    .fillMaxHeight(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(if (isLargeLandscape) 36.dp else 24.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
+                                Column(
                                     modifier = Modifier
-                                        .fillMaxHeight(if (vizStyle != MusicVisualizerStyle.OFF && vizStyle != MusicVisualizerStyle.RING) 0.82f else 0.94f)
-                                        .aspectRatio(1f)
-                                        .then(if (!isTvPlayer) Modifier.clickable { showFullLyrics = true } else Modifier)
+                                        .weight(0.45f)
+                                        .fillMaxHeight(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
                                 ) {
-                                    if (vizStyle == MusicVisualizerStyle.RING) {
-                                        MusicRingSpectrumCanvas(
-                                            isPlaying = state.isPlaying,
-                                            seed = state.trackTitle.hashCode(),
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .fillMaxSize(if (vizStyle == MusicVisualizerStyle.RING) 0.78f else 0.96f)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF1A1614))
-                                            .border(3.5.dp, playerAccent.copy(alpha = if (state.isPlaying) 0.75f else 0.32f), CircleShape)
-                                            .graphicsLayer { rotationZ = coverRotation.value }
+                                            .fillMaxHeight(if (vizStyle == MusicVisualizerStyle.RING) 0.94f else 0.90f)
+                                            .aspectRatio(1f)
+                                            .then(if (!isTvPlayer) Modifier.clickable { showFullLyrics = true } else Modifier)
                                     ) {
-                                        if (state.coverUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = state.coverUrl,
-                                                contentDescription = state.trackTitle,
-                                                contentScale = ContentScale.Crop,
+                                        if (vizStyle == MusicVisualizerStyle.RING) {
+                                            MusicRingSpectrumCanvas(
+                                                isPlaying = state.isPlaying,
+                                                seed = state.trackTitle.hashCode(),
                                                 modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Rounded.GraphicEq,
-                                                contentDescription = null,
-                                                tint = playerAccent,
-                                                modifier = Modifier.size(if (isLargeLandscape) 84.dp else 68.dp)
                                             )
                                         }
                                         Box(
+                                            contentAlignment = Alignment.Center,
                                             modifier = Modifier
-                                                .size(if (isLargeLandscape) 30.dp else 24.dp)
+                                                .fillMaxSize(if (vizStyle == MusicVisualizerStyle.RING) 0.78f else 0.96f)
                                                 .clip(CircleShape)
-                                                .background(Color(0xCC120E0B))
-                                                .border(2.5.dp, Color(0x55FFFFFF), CircleShape)
-                                        )
-                                    }
-                                }
-                                if (vizStyle != MusicVisualizerStyle.OFF && vizStyle != MusicVisualizerStyle.RING) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    MusicSpectrumOverlay(
-                                        style = vizStyle,
-                                        isPlaying = state.isPlaying,
-                                        seed = state.trackTitle.hashCode(),
-                                        modifier = Modifier
-                                            .fillMaxWidth(0.88f)
-                                            .height(if (isLargeLandscape) 44.dp else 36.dp)
-                                    )
-                                }
-                            }
-
-                            val landLyricListState = rememberLazyListState()
-                            LaunchedEffect(activeIdx, state.lyrics.size) {
-                                if (activeIdx >= 0 && activeIdx < state.lyrics.size) {
-                                    landLyricListState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.55f)
-                                    .fillMaxHeight(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (state.lyrics.isEmpty()) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = if (!isTvPlayer) Modifier.clickable { showFullLyrics = true } else Modifier
-                                    ) {
-                                        Text(
-                                            text = if (state.lyricsLoading) "正在匹配同步歌词..." else "暂无同步歌词",
-                                            color = Color(0xAAFFFFFF),
-                                            fontSize = if (isLargeLandscape) 20.sp else 17.sp
-                                        )
-                                        Text(
-                                            text = "可点右上角「全屏歌词」切换视图",
-                                            color = Color(0x66FFFFFF),
-                                            fontSize = if (isLargeLandscape) 15.sp else 13.sp
-                                        )
-                                    }
-                                } else {
-                                    LazyColumn(
-                                        state = landLyricListState,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentPadding = PaddingValues(vertical = 36.dp),
-                                        verticalArrangement = Arrangement.spacedBy(if (isLargeLandscape) 18.dp else 14.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        itemsIndexed(state.lyrics) { idx, line ->
-                                            val isCurrent = idx == activeIdx
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .then(if (!isTvPlayer) Modifier.clickable { MusicPlaybackManager.seekTo(line.timeMs) } else Modifier)
-                                                    .padding(horizontal = 14.dp, vertical = 5.dp)
-                                            ) {
-                                                Text(
-                                                    text = line.text,
-                                                    color = if (isCurrent) playerAccent else Color(0x88FFFFFF),
-                                                    fontSize = if (isCurrent) {
-                                                        if (isLargeLandscape) 29.sp else 23.sp
-                                                    } else {
-                                                        if (isLargeLandscape) 20.sp else 17.sp
-                                                    },
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                                    textAlign = TextAlign.Center
+                                                .background(Color(0xFF1A1614))
+                                                .border(3.5.dp, playerAccent.copy(alpha = if (state.isPlaying) 0.75f else 0.32f), CircleShape)
+                                                .graphicsLayer { rotationZ = coverRotation.value }
+                                        ) {
+                                            if (state.coverUrl.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = state.coverUrl,
+                                                    contentDescription = state.trackTitle,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
                                                 )
-                                                if (line.trans.isNotBlank()) {
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.GraphicEq,
+                                                    contentDescription = null,
+                                                    tint = playerAccent,
+                                                    modifier = Modifier.size(if (isLargeLandscape) 84.dp else 68.dp)
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(if (isLargeLandscape) 30.dp else 24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xCC120E0B))
+                                                    .border(2.5.dp, Color(0x55FFFFFF), CircleShape)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                val landLyricListState = rememberLazyListState()
+                                LaunchedEffect(activeIdx, state.lyrics.size) {
+                                    if (activeIdx >= 0 && activeIdx < state.lyrics.size) {
+                                        landLyricListState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.55f)
+                                        .fillMaxHeight(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (state.lyrics.isEmpty()) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = if (!isTvPlayer) Modifier.clickable { showFullLyrics = true } else Modifier
+                                        ) {
+                                            Text(
+                                                text = if (state.lyricsLoading) "正在匹配同步歌词..." else "暂无同步歌词",
+                                                color = Color(0xAAFFFFFF),
+                                                fontSize = if (isLargeLandscape) 20.sp else 17.sp
+                                            )
+                                            Text(
+                                                text = "可点右上角「全屏歌词」切换视图",
+                                                color = Color(0x66FFFFFF),
+                                                fontSize = if (isLargeLandscape) 15.sp else 13.sp
+                                            )
+                                        }
+                                    } else {
+                                        LazyColumn(
+                                            state = landLyricListState,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentPadding = PaddingValues(vertical = 36.dp),
+                                            verticalArrangement = Arrangement.spacedBy(if (isLargeLandscape) 18.dp else 14.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            itemsIndexed(state.lyrics) { idx, line ->
+                                                val isCurrent = idx == activeIdx
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .then(if (!isTvPlayer) Modifier.clickable { MusicPlaybackManager.seekTo(line.timeMs) } else Modifier)
+                                                        .padding(horizontal = 14.dp, vertical = 5.dp)
+                                                ) {
                                                     Text(
-                                                        text = line.trans,
-                                                        color = if (isCurrent) Color(0xCCFFFFFF) else Color(0x55FFFFFF),
-                                                        fontSize = if (isLargeLandscape) 16.sp else 13.sp,
-                                                        textAlign = TextAlign.Center,
-                                                        modifier = Modifier.padding(top = 3.dp)
+                                                        text = line.text,
+                                                        color = if (isCurrent) playerAccent else Color(0x88FFFFFF),
+                                                        fontSize = if (isCurrent) {
+                                                            if (isLargeLandscape) 29.sp else 23.sp
+                                                        } else {
+                                                            if (isLargeLandscape) 20.sp else 17.sp
+                                                        },
+                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                                        textAlign = TextAlign.Center
                                                     )
+                                                    if (line.trans.isNotBlank()) {
+                                                        Text(
+                                                            text = line.trans,
+                                                            color = if (isCurrent) Color(0xCCFFFFFF) else Color(0x55FFFFFF),
+                                                            fontSize = if (isLargeLandscape) 16.sp else 13.sp,
+                                                            textAlign = TextAlign.Center,
+                                                            modifier = Modifier.padding(top = 3.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
+                            }
+                            if (hasBottomWideViz) {
+                                Spacer(modifier = Modifier.height(if (isLargeLandscape) 6.dp else 4.dp))
+                                MusicSpectrumOverlay(
+                                    style = vizStyle,
+                                    isPlaying = state.isPlaying,
+                                    seed = state.trackTitle.hashCode(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(if (isLargeLandscape) 54.dp else 38.dp)
+                                )
                             }
                         }
                     } else {
@@ -2757,9 +2764,13 @@ fun MusicHubScreen(
         val frHubSource = remember { FocusRequester() }
         val frHubLine = remember { FocusRequester() }
         val frHubBoardActive = remember { FocusRequester() }
+        val frHubQuickFirst = remember { FocusRequester() }
+        val frHubPlayAll = remember { FocusRequester() }
+        val frHubQualityFirst = remember { FocusRequester() }
         val frHubSongFirst = remember { FocusRequester() }
         val frHubMiniBar = remember { FocusRequester() }
         val frHubBottomNav = remember { FocusRequester() }
+        val rightListState = rememberLazyListState()
         LaunchedEffect(isTvHubGlobal, isFullPlayerOpen, musicPlayState.active, detailCard) {
             if (isTvHubGlobal && !isFullPlayerOpen && musicPlayState.active && detailCard == null) {
                 for (waitMs in listOf(120L, 220L)) {
@@ -3935,7 +3946,17 @@ fun MusicHubScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(38.dp)
-                                .then(if (isTvHubGlobal) Modifier.focusRequester(frHubSource) else Modifier)
+                                .then(
+                                    if (isTvHubGlobal) {
+                                        Modifier
+                                            .focusRequester(frHubSource)
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                                    runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
+                                                } else false
+                                            }
+                                    } else Modifier
+                                )
                                 .musicTvFocusable(cornerRadius = 999.dp) { showSourceMenu = true }
                         ) {
                             Row(
@@ -3994,7 +4015,24 @@ fun MusicHubScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(38.dp)
-                                .then(if (isTvHubGlobal) Modifier.focusRequester(frHubLine) else Modifier)
+                                .then(
+                                    if (isTvHubGlobal) {
+                                        Modifier
+                                            .focusRequester(frHubLine)
+                                            .onPreviewKeyEvent { ev ->
+                                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                                    if (!runCatching { frHubQuickFirst.requestFocus(); true }.getOrDefault(false)) {
+                                                        scope.launch {
+                                                            rightListState.scrollToItem(0)
+                                                            kotlinx.coroutines.delay(50L)
+                                                            runCatching { frHubQuickFirst.requestFocus() }
+                                                        }
+                                                    }
+                                                    true
+                                                } else false
+                                            }
+                                    } else Modifier
+                                )
                                 .musicTvFocusable(enabled = lineOptions.isNotEmpty(), cornerRadius = 999.dp) { showLineMenu = true }
                         ) {
                             Row(
@@ -4102,7 +4140,16 @@ fun MusicHubScreen(
                                             if (isTvHubGlobal) {
                                                 Modifier.onPreviewKeyEvent { ev ->
                                                     if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight) {
-                                                        runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
+                                                        if (!runCatching { frHubQuickFirst.requestFocus(); true }.getOrDefault(false)) {
+                                                            scope.launch {
+                                                                rightListState.scrollToItem(0)
+                                                                kotlinx.coroutines.delay(50L)
+                                                                if (!runCatching { frHubQuickFirst.requestFocus(); true }.getOrDefault(false)) {
+                                                                    runCatching { frHubSongFirst.requestFocus() }
+                                                                }
+                                                            }
+                                                        }
+                                                        true
                                                     } else false
                                                 }
                                             } else Modifier
@@ -4153,6 +4200,7 @@ fun MusicHubScreen(
                     // 右列：统一可滚动列表（快捷胶囊 + 搜索框 + 榜单头卡 + 歌曲列表全部随页面滚动，横屏/宽窄屏永不遮挡）
                     val rightBottomPad = if (isCompactLandscape) 68.dp else 148.dp
                     LazyColumn(
+                        state = rightListState,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -4168,12 +4216,38 @@ fun MusicHubScreen(
                                 .fillMaxWidth()
                                 .padding(bottom = 8.dp)
                         ) {
-                            items(quickTags) { tag ->
+                            itemsIndexed(quickTags) { qIdx, tag ->
                                 val active = activeQuickTag == tag
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = if (active) mt.accent else mt.surfaceSubtle,
-                                    modifier = Modifier.musicTvFocusable {
+                                    modifier = Modifier
+                                        .then(if (isTvHubGlobal && qIdx == 0) Modifier.focusRequester(frHubQuickFirst) else Modifier)
+                                        .then(
+                                            if (isTvHubGlobal) {
+                                                Modifier.onPreviewKeyEvent { ev ->
+                                                    if (ev.type == KeyEventType.KeyDown) {
+                                                        when (ev.key) {
+                                                            Key.DirectionLeft -> {
+                                                                if (qIdx == 0) {
+                                                                    runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
+                                                                } else false
+                                                            }
+                                                            Key.DirectionUp -> {
+                                                                runCatching { frHubLine.requestFocus(); true }.getOrDefault(false)
+                                                            }
+                                                            Key.DirectionDown -> {
+                                                                if (!isRightSearchList && inlineBoardRoutes.isNotEmpty()) {
+                                                                    runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
+                                                                } else false
+                                                            }
+                                                            else -> false
+                                                        }
+                                                    } else false
+                                                }
+                                            } else Modifier
+                                        )
+                                        .musicTvFocusable(cornerRadius = 999.dp) {
                                         activeQuickTag = tag
                                         when (tag) {
                                             "随机听歌" -> {
@@ -4420,7 +4494,33 @@ fun MusicHubScreen(
                                             Surface(
                                                 shape = RoundedCornerShape(999.dp),
                                                 color = mt.accent,
-                                                modifier = Modifier.musicTvFocusable { playFromInlineBoard(0) }
+                                                modifier = Modifier
+                                                    .then(if (isTvHubGlobal) Modifier.focusRequester(frHubPlayAll) else Modifier)
+                                                    .then(
+                                                        if (isTvHubGlobal) {
+                                                            Modifier.onPreviewKeyEvent { ev ->
+                                                                if (ev.type == KeyEventType.KeyDown) {
+                                                                    when (ev.key) {
+                                                                        Key.DirectionLeft -> {
+                                                                            runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
+                                                                        }
+                                                                        Key.DirectionUp -> {
+                                                                            runCatching { frHubQuickFirst.requestFocus(); true }.getOrDefault(false)
+                                                                        }
+                                                                        Key.DirectionDown -> {
+                                                                            if (inlineBoardRoutes.size > 1) {
+                                                                                runCatching { frHubQualityFirst.requestFocus(); true }.getOrDefault(false)
+                                                                            } else {
+                                                                                runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
+                                                                            }
+                                                                        }
+                                                                        else -> false
+                                                                    }
+                                                                } else false
+                                                            }
+                                                        } else Modifier
+                                                    )
+                                                    .musicTvFocusable(cornerRadius = 999.dp) { playFromInlineBoard(0) }
                                             ) {
                                                 Text(
                                                     text = "播放全部",
@@ -4444,7 +4544,31 @@ fun MusicHubScreen(
                                                 Surface(
                                                     shape = RoundedCornerShape(999.dp),
                                                     color = if (rActive) mt.accent else mt.surfaceSubtle,
-                                                    modifier = Modifier.musicTvFocusable { inlineBoardRouteIdx = idx }
+                                                    modifier = Modifier
+                                                        .then(if (isTvHubGlobal && idx == 0) Modifier.focusRequester(frHubQualityFirst) else Modifier)
+                                                        .then(
+                                                            if (isTvHubGlobal) {
+                                                                Modifier.onPreviewKeyEvent { ev ->
+                                                                    if (ev.type == KeyEventType.KeyDown) {
+                                                                        when (ev.key) {
+                                                                            Key.DirectionLeft -> {
+                                                                                if (idx == 0) {
+                                                                                    runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
+                                                                                } else false
+                                                                            }
+                                                                            Key.DirectionUp -> {
+                                                                                runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
+                                                                            }
+                                                                            Key.DirectionDown -> {
+                                                                                runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
+                                                                            }
+                                                                            else -> false
+                                                                        }
+                                                                    } else false
+                                                                }
+                                                            } else Modifier
+                                                        )
+                                                        .musicTvFocusable(cornerRadius = 999.dp) { inlineBoardRouteIdx = idx }
                                                 ) {
                                                     Text(
                                                         text = "${r.name} (${r.episodes.size})",
@@ -4470,6 +4594,15 @@ fun MusicHubScreen(
                                                     Modifier.onPreviewKeyEvent { ev ->
                                                         if (ev.type == KeyEventType.KeyDown) {
                                                             when (ev.key) {
+                                                                Key.DirectionUp -> {
+                                                                    if (idx == 0) {
+                                                                        if (inlineBoardRoutes.size > 1) {
+                                                                            runCatching { frHubQualityFirst.requestFocus(); true }.getOrDefault(false)
+                                                                        } else {
+                                                                            runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
+                                                                        }
+                                                                    } else false
+                                                                }
                                                                 Key.DirectionLeft -> {
                                                                     runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
                                                                 }
