@@ -1380,7 +1380,7 @@ function renderSettingsSourcesList() {
   if (scope === 'music') {
     if (headingEl) headingEl.textContent = '独立音乐音源管理（洛雪 .js）';
     if (descEl) descEl.textContent = '专用于「曜影音乐」专区，支持在线洛雪 .js 链接（每行一条批量导入）或本地 .js 文件，与影视源彻底隔离。';
-    if (listTitleEl) listTitleEl.textContent = '音乐音源列表';
+    if (listTitleEl) listTitleEl.textContent = '已导入音乐音源';
     if (subUrlInput) subUrlInput.placeholder = '粘贴一个或多个在线洛雪音源 .js 链接（每行一条），或本地 .js 文件路径...';
     if (btnImportSub) btnImportSub.textContent = '导入音乐音源';
     btnVideoLocal?.classList.add('hidden');
@@ -1388,7 +1388,7 @@ function renderSettingsSourcesList() {
   } else {
     if (headingEl) headingEl.textContent = '影视订阅源管理';
     if (descEl) descEl.textContent = '管理 TVBox / MacCMS / 爬虫 / 直播源，与独立音乐音源完全隔离。';
-    if (listTitleEl) listTitleEl.textContent = '影视点播源列表';
+    if (listTitleEl) listTitleEl.textContent = '已导入视频源';
     if (subUrlInput) subUrlInput.placeholder = '粘贴 TVBox 在线接口（T4 / 多仓 / lives / parses）、MacCMS JSON/XML、M3U/TXT 链接，或本地文件路径（.json / .txt / .m3u / .js / .py / .jar / .zip)...';
     if (btnImportSub) btnImportSub.textContent = '导入订阅源';
     btnVideoLocal?.classList.remove('hidden');
@@ -1464,61 +1464,138 @@ function renderSettingsSourcesList() {
     return;
   }
 
+  // 按订阅分组竖列折叠显示（与安卓端一致，默认全部折叠，支持一键展开/折叠）
+  if (!state.expandedSourceGroups) state.expandedSourceGroups = new Set();
+  if (groupsEl) groupsEl.classList.add('hidden');
+
+  const groupedMap = new Map();
   filtered.forEach((s) => {
-    const meta = getSourceTypeMeta(s.source_type);
-    const isChecked = state.selectedSourceIds.has(s.id);
-    const health = getSourceHealthInfo(s);
-    const healthSummary =
-      health.status === 'probing'
-        ? '探测中...'
-        : health.status === 'ok'
-        ? `可用 · ${health.latency_ms || s.avg_latency_ms || 0}ms`
-        : health.status === 'fail'
-        ? `失效${health.error ? ` · ${health.error.slice(0, 48)}` : ''}`
-        : s.last_ok_at
-        ? '上次可用 · 待体检'
-        : '未检测';
-    const row = document.createElement('div');
-    row.className = 'site-card-item';
-    row.style.cursor = 'default';
-    row.innerHTML = `
-      <input type="checkbox" class="batch-select-chk" data-select-source-id="${escapeHtml(s.id)}" ${isChecked ? 'checked' : ''} title="勾选以批量删除" />
-      <span class="site-card-icon ${meta.cls}">${meta.label}</span>
-      <div class="site-card-body">
-        <div class="site-card-name"><span class="health-dot ${health.status}"></span>${escapeHtml(s.name)}${renderHealthBadgeHtml(health)}</div>
-        <div class="site-card-sub" title="${escapeHtml(health.error || '')}">${meta.label} · ${escapeHtml(s.id)} · ${escapeHtml(healthSummary)}</div>
+    const gName = getSourceGroupName(s) || '未分组订阅';
+    if (!groupedMap.has(gName)) groupedMap.set(gName, []);
+    groupedMap.get(gName).push(s);
+  });
+  const groupNames = Array.from(groupedMap.keys());
+  const toggleAllBtn = $('btn-toggle-all-source-groups');
+  const allExpanded = groupNames.length > 0 && groupNames.every((g) => state.expandedSourceGroups.has(g));
+  if (toggleAllBtn) {
+    toggleAllBtn.textContent = allExpanded ? '全部折叠' : '全部展开';
+    toggleAllBtn.onclick = () => {
+      if (allExpanded) {
+        state.expandedSourceGroups.clear();
+      } else {
+        groupNames.forEach((g) => state.expandedSourceGroups.add(g));
+      }
+      renderSettingsSourcesList();
+    };
+  }
+
+  groupNames.forEach((groupName) => {
+    const itemsInGroup = groupedMap.get(groupName) || [];
+    const enabledInGroup = itemsInGroup.filter((x) => x.enabled).length;
+    const isExpanded = Boolean(kw) || state.expandedSourceGroups.has(groupName);
+
+    const card = document.createElement('div');
+    card.className = `source-group-accordion ${isExpanded ? 'expanded' : ''}`;
+
+    const head = document.createElement('div');
+    head.className = 'source-group-head';
+    head.innerHTML = `
+      <div class="source-group-info">
+        <div class="source-group-title">${escapeHtml(groupName)}</div>
+        <div class="source-group-meta">共 ${itemsInGroup.length} 条线路 · 已启用 ${enabledInGroup} 条</div>
       </div>
-      <div class="source-row-actions">
-        <button class="btn-ghost btn-sm" data-probe-id="${escapeHtml(s.id)}" ${health.status === 'probing' ? 'disabled' : ''}>${health.status === 'probing' ? '探测中' : '测速'}</button>
-        <input type="checkbox" ${s.enabled ? 'checked' : ''} data-toggle-id="${escapeHtml(s.id)}" title="启用/禁用该源" />
-        <button class="btn-ghost btn-sm" data-remove-id="${escapeHtml(s.id)}">删除</button>
+      <div class="source-group-actions">
+        <button type="button" class="btn-ghost btn-sm source-group-del-btn" title="删除整个订阅分组">删除整组</button>
+        <span class="source-group-chevron">${isExpanded ? '▴' : '▾'}</span>
       </div>
     `;
-    row.querySelector('[data-select-source-id]').addEventListener('change', (e) => {
-      if (e.target.checked) state.selectedSourceIds.add(s.id);
-      else state.selectedSourceIds.delete(s.id);
-      syncBatchActionBar({
-        items: state.filteredSettingsSources,
-        selectedSet: state.selectedSourceIds,
-        selectAllId: 'chk-select-all-sources',
-        countId: 'sources-selected-count',
-        deleteBtnId: 'btn-batch-delete-sources',
+    head.addEventListener('click', (ev) => {
+      if (ev.target.closest('.source-group-del-btn')) return;
+      if (state.expandedSourceGroups.has(groupName)) {
+        state.expandedSourceGroups.delete(groupName);
+      } else {
+        state.expandedSourceGroups.add(groupName);
+      }
+      renderSettingsSourcesList();
+    });
+    head.querySelector('.source-group-del-btn')?.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      const ids = itemsInGroup.map((x) => x.id);
+      if (!ids.length) return;
+      for (const id of ids) {
+        state.selectedSourceIds.delete(id);
+        state.sourceHealthMap.delete(id);
+        try { await invoke('remove_source', { id }); } catch (_) {}
+      }
+      state.expandedSourceGroups.delete(groupName);
+      await refreshSources();
+      showToast(`已删除分组「${groupName}」（共 ${ids.length} 条）`, 1800);
+    });
+    card.appendChild(head);
+
+    if (isExpanded) {
+      const body = document.createElement('div');
+      body.className = 'source-group-body';
+      itemsInGroup.forEach((s) => {
+        const meta = getSourceTypeMeta(s.source_type);
+        const isChecked = state.selectedSourceIds.has(s.id);
+        const health = getSourceHealthInfo(s);
+        const healthSummary =
+          health.status === 'probing'
+            ? '探测中...'
+            : health.status === 'ok'
+            ? `可用 · ${health.latency_ms || s.avg_latency_ms || 0}ms`
+            : health.status === 'fail'
+            ? `失效${health.error ? ` · ${health.error.slice(0, 48)}` : ''}`
+            : s.last_ok_at
+            ? '上次可用 · 待体检'
+            : '未检测';
+        const row = document.createElement('div');
+        row.className = 'site-card-item';
+        row.style.cursor = 'default';
+        row.innerHTML = `
+          <input type="checkbox" class="batch-select-chk" data-select-source-id="${escapeHtml(s.id)}" ${isChecked ? 'checked' : ''} title="勾选以批量删除" />
+          <span class="site-card-icon ${meta.cls}">${meta.label}</span>
+          <div class="site-card-body">
+            <div class="site-card-name"><span class="health-dot ${health.status}"></span>${escapeHtml(s.name)}${renderHealthBadgeHtml(health)}</div>
+            <div class="site-card-sub" title="${escapeHtml(health.error || '')}">${meta.label} · ${escapeHtml(s.id)} · ${escapeHtml(healthSummary)}</div>
+          </div>
+          <div class="source-row-actions">
+            <button class="btn-ghost btn-sm" data-probe-id="${escapeHtml(s.id)}" ${health.status === 'probing' ? 'disabled' : ''}>${health.status === 'probing' ? '探测中' : '测速'}</button>
+            <input type="checkbox" ${s.enabled ? 'checked' : ''} data-toggle-id="${escapeHtml(s.id)}" title="启用/禁用该源" />
+            <button class="btn-ghost btn-sm" data-remove-id="${escapeHtml(s.id)}">删除</button>
+          </div>
+        `;
+        row.querySelector('[data-select-source-id]').addEventListener('change', (e) => {
+          if (e.target.checked) state.selectedSourceIds.add(s.id);
+          else state.selectedSourceIds.delete(s.id);
+          syncBatchActionBar({
+            items: state.filteredSettingsSources,
+            selectedSet: state.selectedSourceIds,
+            selectAllId: 'chk-select-all-sources',
+            countId: 'sources-selected-count',
+            deleteBtnId: 'btn-batch-delete-sources',
+          });
+        });
+        row.querySelector('[data-probe-id]').addEventListener('click', () => {
+          probeSingleSource(s.id, false);
+        });
+        row.querySelector('[data-toggle-id]').addEventListener('change', async (e) => {
+          await invoke('toggle_source', { id: s.id, enabled: e.target.checked });
+          await refreshSources();
+        });
+        row.querySelector('[data-remove-id]').addEventListener('click', async () => {
+          state.selectedSourceIds.delete(s.id);
+          state.sourceHealthMap.delete(s.id);
+          await invoke('remove_source', { id: s.id });
+          await refreshSources();
+        });
+        body.appendChild(row);
       });
-    });
-    row.querySelector('[data-probe-id]').addEventListener('click', () => {
-      probeSingleSource(s.id, false);
-    });
-    row.querySelector('[data-toggle-id]').addEventListener('change', async (e) => {
-      await invoke('toggle_source', { id: s.id, enabled: e.target.checked });
-      await refreshSources();
-    });
-    row.querySelector('[data-remove-id]').addEventListener('click', async () => {
-      state.selectedSourceIds.delete(s.id);
-      state.sourceHealthMap.delete(s.id);
-      await invoke('remove_source', { id: s.id });
-      await refreshSources();
-    });
-    listEl.appendChild(row);
+      card.appendChild(body);
+    }
+
+    listEl.appendChild(card);
   });
 }
 
