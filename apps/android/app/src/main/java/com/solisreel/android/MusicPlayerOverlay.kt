@@ -7,7 +7,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -19,6 +22,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -153,8 +157,8 @@ import androidx.compose.foundation.BorderStroke
 private fun Modifier.musicTvFocusable(
     enabled: Boolean = true,
     cornerRadius: androidx.compose.ui.unit.Dp = 14.dp,
-    focusedScale: Float = 1.04f,
-    focusedBorderColor: Color = Color(0xFF00E5B0),
+    focusedScale: Float = 1.06f,
+    focusedBorderColor: Color = Color.White,
     onClick: () -> Unit
 ): Modifier = composed {
     val context = LocalContext.current
@@ -168,21 +172,26 @@ private fun Modifier.musicTvFocusable(
         val focused = enabled && (focusedMod || focusedInt)
         val scaleVal by animateFloatAsState(
             targetValue = if (focused) focusedScale else 1f,
-            animationSpec = tween(durationMillis = 120),
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
             label = "musicTvFocusScale"
         )
         val shape = RoundedCornerShape(cornerRadius)
         this
             .scale(scaleVal)
-            .onFocusChanged { focusedMod = it.isFocused || it.hasFocus }
             .then(
                 if (focused) {
-                    Modifier.border(2.5.dp, focusedBorderColor, shape)
+                    Modifier
+                        .background(Color(0xFF00E5B0).copy(alpha = 0.28f), shape)
+                        .border(3.dp, focusedBorderColor, shape)
                 } else {
                     Modifier
                 }
             )
-            .onKeyEvent { ev ->
+            .onFocusChanged { focusedMod = it.isFocused || it.hasFocus }
+            .onPreviewKeyEvent { ev ->
                 if (enabled && ev.type == KeyEventType.KeyUp &&
                     (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)
                 ) {
@@ -192,6 +201,7 @@ private fun Modifier.musicTvFocusable(
                     false
                 }
             }
+            .focusable(enabled = enabled, interactionSource = interactionSource)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -203,8 +213,8 @@ private fun Modifier.musicTvFocusable(
 
 private fun Modifier.musicTvFocusRing(
     cornerRadius: androidx.compose.ui.unit.Dp = 999.dp,
-    focusedScale: Float = 1.12f,
-    focusedBorderColor: Color = Color(0xFF00E5B0)
+    focusedScale: Float = 1.14f,
+    focusedBorderColor: Color = Color.White
 ): Modifier = composed {
     val context = LocalContext.current
     val isTv = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
@@ -214,20 +224,25 @@ private fun Modifier.musicTvFocusRing(
         var focused by remember { mutableStateOf(false) }
         val scaleVal by animateFloatAsState(
             targetValue = if (focused) focusedScale else 1f,
-            animationSpec = tween(durationMillis = 120),
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
             label = "musicTvIconFocusScale"
         )
         val shape = RoundedCornerShape(cornerRadius)
         this
             .scale(scaleVal)
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .then(
                 if (focused) {
-                    Modifier.border(2.5.dp, focusedBorderColor, shape)
+                    Modifier
+                        .background(Color(0xFF00E5B0).copy(alpha = 0.36f), shape)
+                        .border(3.dp, focusedBorderColor, shape)
                 } else {
                     Modifier
                 }
             )
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
     }
 }
 
@@ -2627,6 +2642,14 @@ fun MusicHubScreen(
                     modifier = Modifier.weight(1f)
                 )
                 if (detailCard == null) {
+                    val isTvHub = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
+                    val hubInitFocusRequester = remember { FocusRequester() }
+                    LaunchedEffect(isTvHub, detailCard) {
+                        if (isTvHub && detailCard == null) {
+                            kotlinx.coroutines.delay(100L)
+                            runCatching { hubInitFocusRequester.requestFocus() }
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -2638,7 +2661,8 @@ fun MusicHubScreen(
                                 .clip(CircleShape)
                                 .background(mt.accentSoft)
                                 .border(1.dp, mt.accent.copy(alpha = 0.45f), CircleShape)
-                                .musicTvFocusable { onBack() }
+                                .focusRequester(hubInitFocusRequester)
+                                .musicTvFocusable(cornerRadius = 999.dp) { onBack() }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -2688,7 +2712,8 @@ fun MusicHubScreen(
             }
 
             if (detailCard == null && activeHubTab == 1) {
-                // 独立音乐搜索页
+                // 独立音乐搜索页（TV 端隐藏 TextField 避免遥控焦点卡死在系统输入法）
+                if (!com.solisreel.android.tv.TvMode.isTv(context)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2727,6 +2752,14 @@ fun MusicHubScreen(
                             Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = mt.onAccent)
                         }
                     }
+                }
+                } else {
+                    Text(
+                        text = "遥控器选择下方音源与热门歌手一键搜索",
+                        color = mt.textSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
                 }
                 if (musicSources.isNotEmpty()) {
                     LazyRow(
@@ -3735,6 +3768,7 @@ fun MusicHubScreen(
                         ) {
                             musicSources.forEach { src ->
                                 DropdownMenuItem(
+                                    modifier = Modifier.musicTvFocusRing(cornerRadius = 8.dp, focusedScale = 1.03f),
                                     text = {
                                         Text(
                                             text = src.name,
@@ -3792,6 +3826,7 @@ fun MusicHubScreen(
                         ) {
                             lineOptions.forEach { (lid, lname) ->
                                 DropdownMenuItem(
+                                    modifier = Modifier.musicTvFocusRing(cornerRadius = 8.dp, focusedScale = 1.03f),
                                     text = {
                                         Text(
                                             text = lname,
@@ -4039,7 +4074,8 @@ fun MusicHubScreen(
                             }
                         }
 
-                // Search bar
+                // Search bar（TV 端隐藏 OutlinedTextField，避免遥控器焦点掉进输入框卡死）
+                if (!com.solisreel.android.tv.TvMode.isTv(context)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -4078,6 +4114,7 @@ fun MusicHubScreen(
                             Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = mt.onAccent)
                         }
                     }
+                }
                 }
 
                             }
@@ -4246,6 +4283,7 @@ fun MusicHubScreen(
                                                 routeName = activeInlineRoute.name
                                             )
                                             val rowFav = libState.favorites.any { it.url == ep.url }
+                                            if (!com.solisreel.android.tv.TvMode.isTv(context)) {
                                             IconButton(
                                                 onClick = {
                                                     val nowFav = MusicLibraryStore.toggleFavorite(context, rowTrack)
@@ -4270,6 +4308,7 @@ fun MusicHubScreen(
                                                     tint = Color(0xBBF5C463),
                                                     modifier = Modifier.size(17.dp)
                                                 )
+                                            }
                                             }
                                         }
                                     }
