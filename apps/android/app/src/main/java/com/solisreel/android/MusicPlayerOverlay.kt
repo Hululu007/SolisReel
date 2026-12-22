@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package com.solisreel.android
 
 import androidx.activity.compose.BackHandler
@@ -201,7 +202,6 @@ private fun Modifier.musicTvFocusable(
                     false
                 }
             }
-            .focusable(enabled = enabled, interactionSource = interactionSource)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -1034,6 +1034,28 @@ fun MusicPlayerScreen(
             }
         }
 
+        val isTvPlayer = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
+        val routesForNav = state.session?.routes.orEmpty()
+        val hasQualityBtn = routesForNav.size > 1
+        val hasFavRow = currentSavedTrack != null && !(showFullLyrics && isLandscapePlayer)
+        val frBack = remember { FocusRequester() }
+        val frLyrics = remember { FocusRequester() }
+        val frQuality = remember { FocusRequester() }
+        val frViz = remember { FocusRequester() }
+        val frFav = remember { FocusRequester() }
+        val frPlaylist = remember { FocusRequester() }
+        val frMode = remember { FocusRequester() }
+        val frPrev = remember { FocusRequester() }
+        val frPlay = remember { FocusRequester() }
+        val frNext = remember { FocusRequester() }
+        val frQueue = remember { FocusRequester() }
+        LaunchedEffect(isTvPlayer, showQueueSheet, showQualitySheet, playlistPickerTrack) {
+            if (isTvPlayer && !showQueueSheet && !showQualitySheet && playlistPickerTrack == null) {
+                kotlinx.coroutines.delay(90L)
+                runCatching { frPlay.requestFocus() }
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1047,7 +1069,21 @@ fun MusicPlayerScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(modifier = Modifier.musicTvFocusRing(), onClick = onMinimize) {
+                IconButton(
+                    modifier = Modifier
+                        .musicTvFocusRing()
+                        .then(
+                            if (isTvPlayer) Modifier
+                                .focusRequester(frBack)
+                                .focusProperties {
+                                    up = FocusRequester.Cancel
+                                    left = FocusRequester.Cancel
+                                    right = frLyrics
+                                    down = if (hasQualityBtn) frQuality else frViz
+                                } else Modifier
+                        ),
+                    onClick = onMinimize
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "收起",
@@ -1083,7 +1119,18 @@ fun MusicPlayerScreen(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = if (showFullLyrics) playerAccent.copy(alpha = 0.28f) else Color(0x22FFFFFF),
-                    modifier = Modifier.musicTvFocusable { showFullLyrics = !showFullLyrics }
+                    modifier = Modifier
+                        .then(
+                            if (isTvPlayer) Modifier
+                                .focusRequester(frLyrics)
+                                .focusProperties {
+                                    up = FocusRequester.Cancel
+                                    right = FocusRequester.Cancel
+                                    left = frBack
+                                    down = frViz
+                                } else Modifier
+                        )
+                        .musicTvFocusable(cornerRadius = 999.dp) { showFullLyrics = !showFullLyrics }
                 ) {
                     Text(
                         text = if (showFullLyrics) "退出全屏" else "全屏歌词",
@@ -1107,7 +1154,18 @@ fun MusicPlayerScreen(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = Color(0x28F3B848),
-                    modifier = Modifier.musicTvFocusable(enabled = routes.size > 1) { showQualitySheet = true }
+                    modifier = Modifier
+                        .then(
+                            if (isTvPlayer && hasQualityBtn) Modifier
+                                .focusRequester(frQuality)
+                                .focusProperties {
+                                    up = frBack
+                                    left = FocusRequester.Cancel
+                                    right = frViz
+                                    down = if (hasFavRow) frFav else frPlay
+                                } else Modifier
+                        )
+                        .musicTvFocusable(enabled = routes.size > 1, cornerRadius = 999.dp) { showQualitySheet = true }
                 ) {
                     Text(
                         text = state.qualityLabel.ifBlank { "标准音质" } + if (routes.size > 1) " ▾" else "",
@@ -1134,11 +1192,22 @@ fun MusicPlayerScreen(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = if (vizStyle != MusicVisualizerStyle.OFF) Color(0x28F3B848) else Color(0x1EFFFFFF),
-                    modifier = Modifier.musicTvFocusable {
-                        val next = vizStyle.next()
-                        vizStyle = next
-                        saveVisualizerStyle(context, next)
-                    }
+                    modifier = Modifier
+                        .then(
+                            if (isTvPlayer) Modifier
+                                .focusRequester(frViz)
+                                .focusProperties {
+                                    up = frLyrics
+                                    left = if (hasQualityBtn) frQuality else FocusRequester.Cancel
+                                    right = FocusRequester.Cancel
+                                    down = if (hasFavRow) frPlaylist else frPlay
+                                } else Modifier
+                        )
+                        .musicTvFocusable(cornerRadius = 999.dp) {
+                            val next = vizStyle.next()
+                            vizStyle = next
+                            saveVisualizerStyle(context, next)
+                        }
                 ) {
                     Text(
                         text = "频谱·${vizStyle.label}",
@@ -1173,11 +1242,11 @@ fun MusicPlayerScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .musicTvFocusable { showFullLyrics = false },
+                                    .then(if (!isTvPlayer) Modifier.clickable { showFullLyrics = false } else Modifier),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (state.lyricsLoading) "正在匹配同步歌词..." else "暂无歌词（点击或按确认键退出全屏）",
+                                    text = if (state.lyricsLoading) "正在匹配同步歌词..." else "暂无歌词（按返回或右上角退出全屏）",
                                     color = Color(0xBBFFFFFF),
                                     fontSize = 16.sp
                                 )
@@ -1197,7 +1266,7 @@ fun MusicPlayerScreen(
                                         modifier = Modifier
                                             .fillMaxWidth(if (landscapeMode) 0.86f else 1f)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .musicTvFocusable { MusicPlaybackManager.seekTo(line.timeMs) }
+                                            .then(if (!isTvPlayer) Modifier.clickable { MusicPlaybackManager.seekTo(line.timeMs) } else Modifier)
                                             .padding(horizontal = 16.dp, vertical = 5.dp)
                                     ) {
                                         Text(
@@ -1241,7 +1310,7 @@ fun MusicPlayerScreen(
                                     modifier = Modifier
                                         .fillMaxHeight(if (vizStyle != MusicVisualizerStyle.OFF && vizStyle != MusicVisualizerStyle.RING) 0.74f else 0.88f)
                                         .aspectRatio(1f)
-                                        .musicTvFocusable(cornerRadius = 999.dp) { showFullLyrics = true }
+                                        .then(if (!isTvPlayer) Modifier.clickable { showFullLyrics = true } else Modifier)
                                 ) {
                                     if (vizStyle == MusicVisualizerStyle.RING) {
                                         MusicRingSpectrumCanvas(
@@ -1312,7 +1381,7 @@ fun MusicPlayerScreen(
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.musicTvFocusable { showFullLyrics = true }
+                                        modifier = if (!isTvPlayer) Modifier.clickable { showFullLyrics = true } else Modifier
                                     ) {
                                         Text(
                                             text = if (state.lyricsLoading) "正在匹配同步歌词..." else "暂无同步歌词",
@@ -1340,7 +1409,7 @@ fun MusicPlayerScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(10.dp))
-                                                    .musicTvFocusable { MusicPlaybackManager.seekTo(line.timeMs) }
+                                                    .then(if (!isTvPlayer) Modifier.clickable { MusicPlaybackManager.seekTo(line.timeMs) } else Modifier)
                                                     .padding(horizontal = 12.dp, vertical = 4.dp)
                                             ) {
                                                 Text(
@@ -1529,14 +1598,25 @@ fun MusicPlayerScreen(
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = if (isCurrentFav) Color(0x33FF5E7E) else Color(0x18FFFFFF),
-                        modifier = Modifier.musicTvFocusable {
-                            val favNow = MusicLibraryStore.toggleFavorite(context, currentSavedTrack)
-                            Toast.makeText(
-                                context,
-                                if (favNow) "已收藏歌曲" else "已取消收藏",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
+                        modifier = Modifier
+                            .then(
+                                if (isTvPlayer) Modifier
+                                    .focusRequester(frFav)
+                                    .focusProperties {
+                                        up = if (hasQualityBtn) frQuality else frViz
+                                        left = FocusRequester.Cancel
+                                        right = frPlaylist
+                                        down = frPrev
+                                    } else Modifier
+                            )
+                            .musicTvFocusable(cornerRadius = 999.dp) {
+                                val favNow = MusicLibraryStore.toggleFavorite(context, currentSavedTrack)
+                                Toast.makeText(
+                                    context,
+                                    if (favNow) "已收藏歌曲" else "已取消收藏",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1561,7 +1641,18 @@ fun MusicPlayerScreen(
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = Color(0x18FFFFFF),
-                        modifier = Modifier.musicTvFocusable { playlistPickerTrack = currentSavedTrack }
+                        modifier = Modifier
+                            .then(
+                                if (isTvPlayer) Modifier
+                                    .focusRequester(frPlaylist)
+                                    .focusProperties {
+                                        up = frViz
+                                        left = frFav
+                                        right = FocusRequester.Cancel
+                                        down = frNext
+                                    } else Modifier
+                            )
+                            .musicTvFocusable(cornerRadius = 999.dp) { playlistPickerTrack = currentSavedTrack }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1604,7 +1695,9 @@ fun MusicPlayerScreen(
                     activeTrackColor = Color(0xFFF5C463),
                     inactiveTrackColor = Color(0x33FFFFFF)
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isTvPlayer) Modifier.focusProperties { canFocus = false } else Modifier)
             )
             Row(
                 modifier = Modifier
@@ -1637,7 +1730,18 @@ fun MusicPlayerScreen(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = Color(0x1EFFFFFF),
-                    modifier = Modifier.musicTvFocusable { MusicPlaybackManager.cyclePlayMode() }
+                    modifier = Modifier
+                        .then(
+                            if (isTvPlayer) Modifier
+                                .focusRequester(frMode)
+                                .focusProperties {
+                                    left = FocusRequester.Cancel
+                                    down = FocusRequester.Cancel
+                                    right = frPrev
+                                    up = if (hasFavRow) frFav else if (hasQualityBtn) frQuality else frBack
+                                } else Modifier
+                        )
+                        .musicTvFocusable(cornerRadius = 999.dp) { MusicPlaybackManager.cyclePlayMode() }
                 ) {
                     Text(
                         text = when (state.playMode) {
@@ -1653,7 +1757,21 @@ fun MusicPlayerScreen(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                     )
                 }
-                IconButton(modifier = Modifier.musicTvFocusRing(), onClick = { MusicPlaybackManager.skipPrevious() }) {
+                IconButton(
+                    modifier = Modifier
+                        .musicTvFocusRing()
+                        .then(
+                            if (isTvPlayer) Modifier
+                                .focusRequester(frPrev)
+                                .focusProperties {
+                                    left = frMode
+                                    right = frPlay
+                                    down = FocusRequester.Cancel
+                                    up = if (hasFavRow) frFav else if (hasQualityBtn) frQuality else frViz
+                                } else Modifier
+                        ),
+                    onClick = { MusicPlaybackManager.skipPrevious() }
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "上一曲",
@@ -1661,19 +1779,21 @@ fun MusicPlayerScreen(
                         modifier = Modifier.size(34.dp)
                     )
                 }
-                val tvPlayFocusRequester = remember { FocusRequester() }
-                val tvOverlayCtx = LocalContext.current
-                LaunchedEffect(Unit) {
-                    if (com.solisreel.android.tv.TvMode.isTv(tvOverlayCtx)) {
-                        runCatching { tvPlayFocusRequester.requestFocus() }
-                    }
-                }
                 Surface(
                     shape = CircleShape,
                     color = Color(0xFFF3B848),
                     modifier = Modifier
                         .size(64.dp)
-                        .focusRequester(tvPlayFocusRequester)
+                        .then(
+                            if (isTvPlayer) Modifier
+                                .focusRequester(frPlay)
+                                .focusProperties {
+                                    left = frPrev
+                                    right = frNext
+                                    down = FocusRequester.Cancel
+                                    up = if (hasFavRow) frFav else frViz
+                                } else Modifier
+                        )
                         .musicTvFocusable(cornerRadius = 999.dp, focusedScale = 1.12f) {
                             if (!state.isResolving) MusicPlaybackManager.togglePlayPause()
                         }
@@ -1695,7 +1815,21 @@ fun MusicPlayerScreen(
                         }
                     }
                 }
-                IconButton(modifier = Modifier.musicTvFocusRing(), onClick = { MusicPlaybackManager.skipNext() }) {
+                IconButton(
+                    modifier = Modifier
+                        .musicTvFocusRing()
+                        .then(
+                            if (isTvPlayer) Modifier
+                                .focusRequester(frNext)
+                                .focusProperties {
+                                    left = frPlay
+                                    right = frQueue
+                                    down = FocusRequester.Cancel
+                                    up = if (hasFavRow) frPlaylist else frViz
+                                } else Modifier
+                        ),
+                    onClick = { MusicPlaybackManager.skipNext() }
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "下一曲",
@@ -1706,7 +1840,18 @@ fun MusicPlayerScreen(
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = Color(0x1EFFFFFF),
-                    modifier = Modifier.musicTvFocusable { showQueueSheet = true }
+                    modifier = Modifier
+                        .then(
+                            if (isTvPlayer) Modifier
+                                .focusRequester(frQueue)
+                                .focusProperties {
+                                    left = frNext
+                                    right = FocusRequester.Cancel
+                                    down = FocusRequester.Cancel
+                                    up = if (hasFavRow) frPlaylist else frLyrics
+                                } else Modifier
+                        )
+                        .musicTvFocusable(cornerRadius = 999.dp) { showQueueSheet = true }
                 ) {
                     Text(
                         text = "列表",

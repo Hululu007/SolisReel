@@ -1138,10 +1138,6 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .focusProperties {
-                        val modalOpen = showMusicHub || showMusicPlayer || activePlayer != null || activeDetail != null
-                        canFocus = !modalOpen
-                    }
             ) {
                 if (isTvLayout) {
                     val tvRoute = when (selectedTab) {
