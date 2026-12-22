@@ -797,22 +797,39 @@
               <h2 class="music-hub-title">曜影音乐</h2>
               <p class="music-hub-sub" id="music-hub-status">独立音乐音源中心（与影视订阅彻底隔离）</p>
             </div>
-            <div class="music-hub-actions-row">
-              <div id="music-hub-tabs" class="music-hub-tabs">
-                <button type="button" class="music-hub-tab active" data-music-tab="discover">发现</button>
-                <button type="button" class="music-hub-tab" data-music-tab="search">搜歌</button>
-                <button type="button" class="music-hub-tab" data-music-tab="favorites">我的收藏</button>
-                <button type="button" class="music-hub-tab" data-music-tab="sources">音源管理</button>
-              </div>
-              <button id="btn-music-hub-import" type="button" class="btn-gold btn-sm hidden">+ 导入音源</button>
-              <button id="btn-music-hub-refresh" type="button" class="btn-glass btn-sm">刷新</button>
-            </div>
           </div>
 
-          <!-- 发现页控制条：音源行 + 平台线路行 + 安卓同款快捷推荐胶囊 + 面包屑 -->
+          <!-- 统一靠左平行对齐胶囊行：音源折叠 + 线路折叠 + 发现 + 自建歌单 + 我的收藏 + 音源管理 + 刷新 -->
+          <div id="music-hub-unified-bar" class="music-hub-unified-bar">
+            <button id="btn-music-source-picker" type="button" class="music-unified-pill music-picker-pill">音源：加载中 ▾</button>
+            <button id="btn-music-line-picker" type="button" class="music-unified-pill music-picker-pill">线路：综合推荐 ▾</button>
+            <div id="music-hub-tabs" class="music-hub-tabs">
+              <button type="button" class="music-hub-tab music-unified-pill active" data-music-tab="discover">发现</button>
+              <button type="button" class="music-hub-tab music-unified-pill" data-music-tab="playlists">自建歌单</button>
+              <button type="button" class="music-hub-tab music-unified-pill" data-music-tab="favorites">我的收藏</button>
+              <button type="button" class="music-hub-tab music-unified-pill" data-music-tab="sources">音源管理</button>
+            </div>
+            <button id="btn-music-hub-import" type="button" class="btn-gold btn-sm hidden">+ 导入音源</button>
+            <button id="btn-music-hub-refresh" type="button" class="music-unified-pill">刷新</button>
+          </div>
+
+          <!-- 折叠展开的音源 / 平台线路选择面板（默认折叠） -->
+          <div id="music-hub-sources" class="music-hub-sources music-picker-drawer hidden"></div>
+          <div id="music-hub-categories" class="music-hub-subbar music-picker-drawer hidden"></div>
+
+          <!-- 发现与搜歌共用控制区：下方直接放搜索框 + 快捷推荐胶囊 + 面包屑 -->
           <div id="music-pane-discover-controls">
-            <div id="music-hub-sources" class="music-hub-sources"></div>
-            <div id="music-hub-categories" class="music-hub-subbar hidden"></div>
+            <div id="music-pane-search-controls" class="music-inline-search-wrap">
+              <div class="music-hub-search-row">
+                <input id="music-hub-search-input" type="text" class="input-pill" placeholder="搜索歌名、歌手或专辑..." autocomplete="off" />
+                <select id="music-search-scope" class="pill-select pill-select-sm" title="选择搜索范围">
+                  <option value="current">仅当前音源</option>
+                  <option value="all">全部音乐音源</option>
+                </select>
+                <button id="btn-music-hub-search" type="button" class="btn-gold btn-sm">搜歌</button>
+              </div>
+              <div id="music-hub-artists" class="music-hub-subbar hidden"></div>
+            </div>
             <div id="music-hub-quick-tags" class="music-hub-quick-tags">
               <button type="button" class="music-quick-pill" data-music-quick="random">随机听歌</button>
               <button type="button" class="music-quick-pill" data-music-quick="daily">每日推荐</button>
@@ -821,19 +838,6 @@
               <button type="button" class="music-quick-pill" data-music-quick="singers">热门歌手</button>
             </div>
             <div id="music-hub-breadcrumb" class="music-hub-breadcrumb hidden"></div>
-          </div>
-
-          <!-- 搜歌页控制条：搜索栏 + 范围切换 + 热门歌手 -->
-          <div id="music-pane-search-controls" class="hidden">
-            <div class="music-hub-search-row" style="margin-top:4px;">
-              <input id="music-hub-search-input" type="text" class="input-pill" placeholder="搜索歌名、歌手或专辑..." autocomplete="off" />
-              <select id="music-search-scope" class="pill-select pill-select-sm" title="选择搜索范围">
-                <option value="current">仅当前音源</option>
-                <option value="all">全部音乐音源</option>
-              </select>
-              <button id="btn-music-hub-search" type="button" class="btn-gold btn-sm">搜歌</button>
-            </div>
-            <div id="music-hub-artists" class="music-hub-subbar" style="margin-top:8px;"></div>
           </div>
         </div>
 
@@ -844,6 +848,24 @@
         </div>
         <div class="music-hub-footer">
           <button id="btn-music-hub-more" type="button" class="btn-glass btn-sm hidden">加载更多</button>
+        </div>
+
+        <!-- 自建歌单视图 -->
+        <div id="music-pane-playlists" class="hidden">
+          <div class="glass-card music-playlists-card">
+            <div class="music-playlists-head">
+              <div>
+                <h3>自建歌单</h3>
+                <p id="music-playlists-sub" class="section-sub" style="margin:2px 0 0;">创建并管理你的私人歌单，支持单曲一键加入与连续播放</p>
+              </div>
+              <div class="music-playlists-create-row">
+                <input id="music-new-playlist-input" type="text" class="input-pill" placeholder="输入新歌单名称（如：深夜听歌）" autocomplete="off" />
+                <button id="btn-music-create-playlist" type="button" class="btn-gold btn-sm">+ 新建歌单</button>
+              </div>
+            </div>
+            <div id="music-playlists-list" class="music-tree-list" style="margin-top:12px;"></div>
+            <div id="music-playlist-detail" class="hidden" style="margin-top:14px;"></div>
+          </div>
         </div>
 
         <!-- 我的收藏视图 -->
