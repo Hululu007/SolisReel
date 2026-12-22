@@ -3354,8 +3354,11 @@ $('btn-bar-play').textContent = t.paused ? '播放' : '暂停';
   }
   if ($('btn-center-play')) $('btn-center-play').textContent = t.paused ? '▶' : '⏸';
   if (!state.seeking && t.duration > 0 && $('seek-slider')) {
-    $('seek-slider').max = t.duration;
-    $('seek-slider').value = t.time_pos;
+    const sl = $('seek-slider');
+    sl.max = t.duration;
+    sl.value = t.time_pos;
+    const pct = Math.max(0, Math.min(100, (Number(t.time_pos) / Number(t.duration)) * 100));
+    sl.style.setProperty('--seek-pct', `${pct.toFixed(2)}%`);
   }
   if ($('time-current')) $('time-current').textContent = fmtTime(t.time_pos);
   if ($('time-duration')) $('time-duration').textContent = fmtTime(t.duration);
@@ -3894,7 +3897,12 @@ function bindEvents() {
 
   $('seek-slider')?.addEventListener('input', () => {
     state.seeking = true;
-    if ($('time-current')) $('time-current').textContent = fmtTime(Number($('seek-slider').value));
+    const sl = $('seek-slider');
+    const cur = Number(sl.value);
+    const max = Number(sl.max) || 100;
+    const pct = Math.max(0, Math.min(100, (cur / max) * 100));
+    sl.style.setProperty('--seek-pct', `${pct.toFixed(2)}%`);
+    if ($('time-current')) $('time-current').textContent = fmtTime(cur);
   });
   $('seek-slider')?.addEventListener('change', async (e) => {
     const pos = Number($('seek-slider').value);
