@@ -50,6 +50,20 @@ final class MusicPlayerManager: ObservableObject {
         setupRemoteCommands()
     }
 
+    func stopAndReset() {
+        if let obs = timeObserver, let p = player {
+            p.removeTimeObserver(obs)
+            timeObserver = nil
+        }
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
+        isPlaying = false
+        currentTime = 0
+        currentTrack = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
     func loadSavedSources() {
         guard let data = UserDefaults.standard.data(forKey: sourcesKey),
               let decoded = try? JSONDecoder().decode([MusicSourceEntry].self, from: data) else {

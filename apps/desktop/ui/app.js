@@ -399,12 +399,65 @@ function updateGlobalBackBar() {
   }
 }
 
+const SETTINGS_NEXT_TITLES = {
+  appearance: '外观与主题',
+  layout: '首页与排版',
+  playback: '播放与播控',
+  sources: '订阅与片源管理',
+  runtimes: '蜘蛛运行组件',
+  tools: '网盘账户与数据备份',
+  about: '关于 SolisReel 曜影',
+};
+
+function refreshSettingsOverviewStats() {
+  const srcEl = $('settings-next-stat-sources');
+  const drvEl = $('settings-next-stat-drives');
+  const thmEl = $('settings-next-stat-theme');
+  const verEl = $('settings-next-ver-pill');
+  if (srcEl) {
+    const cnt = Array.isArray(state.sources) ? state.sources.length : (document.querySelectorAll('#sources-list .source-item, #sources-list .sub-group-card').length || 0);
+    srcEl.textContent = String(cnt);
+  }
+  if (drvEl) {
+    const cookies = state.driveCookies || {};
+    const logged = Object.values(cookies).filter((v) => String(v || '').trim().length > 0).length;
+    drvEl.textContent = String(logged);
+  }
+  if (thmEl) {
+    const sel = $('set-theme');
+    const txt = sel && sel.selectedOptions && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : '曜影深空';
+    thmEl.textContent = String(txt || '曜影深空').replace(/\s*\([^)]*\)/g, '').trim();
+  }
+  if (verEl) {
+    const badge = $('app-version-badge');
+    if (badge && badge.textContent) verEl.textContent = badge.textContent.trim();
+  }
+}
+
+function showSettingsOverview() {
+  const hub = $('settings-next-hub');
+  const subbar = $('settings-next-subbar');
+  if (hub) hub.classList.remove('hidden');
+  if (subbar) subbar.classList.add('hidden');
+  document.querySelectorAll('[data-settings-pane]').forEach((p) => p.classList.remove('active'));
+  state._settingsInSubpage = false;
+  refreshSettingsOverviewStats();
+}
+
 function activateSettingsTab(tabName, recordHistory = false) {
   const target = String(tabName || 'appearance');
   const prevTab = getCurrentSettingsTab();
   if (recordHistory && state.currentView === 'settings' && prevTab !== target) {
     pushNavHistory({ view: 'settings', navKey: 'settings', settingsTab: prevTab });
   }
+  const hub = $('settings-next-hub');
+  const subbar = $('settings-next-subbar');
+  const subTitle = $('settings-next-subbar-title');
+  if (hub) hub.classList.add('hidden');
+  if (subbar) subbar.classList.remove('hidden');
+  if (subTitle) subTitle.textContent = SETTINGS_NEXT_TITLES[target] || '设置';
+  state._settingsInSubpage = true;
+
   const tabs = document.querySelectorAll('.settings-tab');
   const panes = document.querySelectorAll('[data-settings-pane]');
   const fxPool = ['view-fx-fade-up', 'view-fx-slide-left', 'view-fx-slide-right', 'view-fx-zoom-in'];
@@ -470,11 +523,31 @@ function navigateBackStep() {
   return false;
 }
 
+function stopDesktopMusicCompletely() {
+  if (!state.bgMusicActive && !(state.playerContext && state.playerContext.isAudio)) return;
+  state.bgMusicActive = false;
+  if (typeof hideMusicMiniBar === 'function') hideMusicMiniBar();
+  try {
+    if (typeof exitPlayerVisualMode === 'function') exitPlayerVisualMode();
+  } catch (_) {}
+  try {
+    if (typeof invoke === 'function') invoke('mpv_stop').catch(() => {});
+  } catch (_) {}
+  try {
+    document.querySelectorAll('audio').forEach((el) => { el.pause(); el.src = ''; });
+  } catch (_) {}
+  state.playerContext = null;
+}
+
 function switchView(viewName, opts = {}) {
   const fromBack = Boolean(opts && opts.fromBack);
   const resetHistory = Boolean(opts && opts.resetHistory);
+  const leavingToVideoCenter = viewName !== 'music' && viewName !== 'player';
+  if (leavingToVideoCenter && state.bgMusicActive) {
+    stopDesktopMusicCompletely();
+  }
   if (viewName !== 'player' && state.currentView === 'player') {
-    if (state.bgMusicActive) {
+    if (state.bgMusicActive && viewName === 'music') {
       if (typeof minimizeMusicPlayerVisuals === 'function') minimizeMusicPlayerVisuals();
     } else {
       exitPlayerVisualMode();
@@ -525,6 +598,10 @@ function switchView(viewName, opts = {}) {
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.view === viewName);
   });
+
+  if (actualView === 'settings' && !fromBack) {
+    showSettingsOverview();
+  }
 
   if (viewName === 'history' || viewName === 'library') {
     const targetTab = viewName === 'history' ? 'history' : 'favorites';
@@ -8277,6 +8354,45 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
       toggleDesktopMusicQualityMenu(e.currentTarget);
     });
     _updateDesktopPlayModeBtn();
+
+    // Next 分组设置页卡片点击与返回绑定
+    document.querySelectorAll('[data-next-settings-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.nextSettingsTarget;
+        if (target) activateSettingsTab(target, false);
+      });
+    });
+    $('btn-settings-next-back')?.addEventListener('click', () => {
+      showSettingsOverview();
+    });
+
+    // Windows 音乐中心安卓同款快捷推荐胶囊绑定
+    document.querySelectorAll('#music-hub-quick-tags .music-quick-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#music-hub-quick-tags .music-quick-pill').forEach((b) => b.classList.toggle('active', b === btn));
+        const mode = btn.dataset.musicQuick;
+        const kwMap = {
+          random: ['热歌', '流行', '华语', '抖音热歌', '经典老歌'][Math.floor(Math.random() * 5)],
+          daily: '今日热歌',
+          guess: '经典华语',
+          new: '2026新歌',
+          singers: '周杰伦',
+        };
+        const kw = kwMap[mode] || '热歌';
+        if (typeof _setMusicHubTab === 'function') _setMusicHubTab('search');
+        const input = $('music-hub-search-input');
+        if (input) input.value = kw;
+        if (typeof searchMusicHub === 'function') searchMusicHub();
+      });
+    });
+
+    // 退出桌面端软件时自动停止音乐播放器
+    window.addEventListener('beforeunload', () => {
+      stopDesktopMusicCompletely();
+    });
+    window.addEventListener('pagehide', () => {
+      stopDesktopMusicCompletely();
+    });
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bind, { once: true });

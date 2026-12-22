@@ -621,6 +621,7 @@ onPosterColumnsChange = { val v = it.coerceIn(2, 6); posterColumns = v; getShare
     }
 
     override fun onDestroy() {
+        runCatching { MusicPlaybackManager.stopAndDismiss() }
         runCatching { spiderBridge?.stop() }
         super.onDestroy()
     }
@@ -1157,6 +1158,10 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                             if (r == "music") {
                                 showMusicHub = true
                             } else {
+                                if (showMusicHub || MusicPlaybackManager.state.value.active) {
+                                    MusicPlaybackManager.stopAndDismiss()
+                                    showMusicPlayer = false
+                                }
                                 showMusicHub = false
                                 selectedTab = when (r) {
                                     "home" -> 0
@@ -1498,7 +1503,11 @@ quickPendingLocal = Pair(displayName, resolvedPath)
             )        }        }
     if (showMusicHub) {
         MusicHubScreen(
-            onBack = { showMusicHub = false },
+            onBack = {
+                MusicPlaybackManager.stopAndDismiss()
+                showMusicPlayer = false
+                showMusicHub = false
+            },
             onOpenImport = {
                 showMusicImportDialog = true
             },
@@ -4032,8 +4041,14 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
     LaunchedEffect(settingsTab) { if (settingsTab == 2) { val diskCookies = AndroidSpiderBridge.readDriveCookiesFromDisk(context); val merged = driveCookiesMap.toMutableMap(); var hasNew = false; diskCookies.forEach { (k, v) -> if (v.isNotBlank() && merged[k] != v) { merged[k] = v; hasNew = true } }; if (hasNew) { driveCookiesMap = merged; runCatching { SolisNative.call("save_settings", JSONObject().apply { put("drive_cookies", JSONObject().apply { merged.forEach { (k, v) -> put(k, v) } }) }) } } } }
     
     var nextSettingsSection by rememberSaveable { mutableStateOf<Int?>(null) }
-    val nextTabTitles = listOf("外观与播放体验", "订阅与片源管理", "网盘账户中心", "数据备份与日志", "关于曜影 Next")
-    if (BuildConfig.IS_NEXT_UI && nextSettingsSection == null) {
+    val flavorTitle = when {
+        BuildConfig.IS_NEXT_UI -> "SolisReel 曜影 Next"
+        TvMode.isTv(context) -> "SolisReel 曜影 TV"
+        TvMode.isCar(context) -> "SolisReel 曜影 车机"
+        else -> "SolisReel 曜影"
+    }
+    val nextTabTitles = listOf("外观与播放体验", "订阅与片源管理", "网盘账户中心", "数据备份与日志", "关于 $flavorTitle")
+    if (nextSettingsSection == null) {
         val activeThemeSpec = remember(themeName) { resolveSolisTheme(themeName) }
         val enginePref = remember { PlayerPrefs.getPlayerEngine(context) }
         val engineLabel = when (enginePref) {
@@ -4056,6 +4071,9 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             sourceCount = existingGroups.size,
             driveLoggedCount = loggedDrives,
             appVersion = appVer,
+            appTitle = flavorTitle,
+            appSubtitle = "所有数据仅保存在这台设备上",
+            footerHint = if (BuildConfig.IS_NEXT_UI) "独立包名 com.solisreel.android.next · 与旧版互不覆盖" else "本地优先 · 隐私安全",
             onSelectSection = { idx ->
                 settingsTab = idx
                 nextSettingsSection = idx
@@ -4063,9 +4081,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         )
         return
     }
-    if (BuildConfig.IS_NEXT_UI && nextSettingsSection != null) {
-        BackHandler(enabled = true) { nextSettingsSection = null }
-    }
+    BackHandler(enabled = true) { nextSettingsSection = null }
 
     Column(
         modifier = Modifier
@@ -4074,34 +4090,10 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (BuildConfig.IS_NEXT_UI && nextSettingsSection != null) {
-            com.solisreel.android.next.NextSettingsSubHeader(
-                title = nextTabTitles.getOrElse(settingsTab) { "设置" },
-                onBack = { nextSettingsSection = null }
-            )
-        } else {
-        Text("所有数据都只保存在这台设备上", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val tabTitles = listOf("外观与播放", "订阅与源", "网盘账户", "数据与日志", "关于")
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabTitles.indices.forEach { idx ->
-                SolisPillChip(
-                    text = tabTitles[idx],
-                    selected = settingsTab == idx,
-                    fontSize = 15.sp,
-                    horizontalPadding = 18.dp,
-                    verticalPadding = 10.dp,
-                    onClick = { settingsTab = idx }
-                )
-            }
-        }
-        HorizontalDivider()
-        }
+        com.solisreel.android.next.NextSettingsSubHeader(
+            title = nextTabTitles.getOrElse(settingsTab) { "设置" },
+            onBack = { nextSettingsSection = null }
+        )
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp)

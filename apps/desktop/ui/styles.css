@@ -4598,3 +4598,359 @@ html[data-motion="off"] .btn-gold::after { display: none; }
   color: #f5c463;
   font-weight: 600;
 }
+
+
+/* ===== Next 液态玻璃分组导航式设置中心（同步安卓 Next UI） ===== */
+.settings-next-hub {
+  max-width: 920px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 6px 4px 28px;
+}
+.settings-next-hub.hidden { display: none !important; }
+.settings-next-hero {
+  background: linear-gradient(145deg, rgba(16, 24, 44, 0.78), rgba(10, 15, 28, 0.88));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top-color: rgba(255, 255, 255, 0.28);
+  border-radius: 24px;
+  padding: 22px 24px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(18px);
+}
+.settings-next-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.settings-next-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.settings-next-brand-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, #38bdf8, #818cf8);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 8px 20px rgba(56, 189, 248, 0.32);
+}
+.settings-next-brand-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text, #f8fafc);
+}
+.settings-next-brand-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--muted, #94a3b8);
+}
+.settings-next-ver-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+}
+.settings-next-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.settings-next-stat {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 16px;
+  padding: 12px 14px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.settings-next-stat strong {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text, #f8fafc);
+}
+.settings-next-stat span {
+  font-size: 12px;
+  color: var(--muted, #94a3b8);
+}
+.settings-next-section-label {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--muted, #94a3b8);
+  padding-left: 8px;
+  margin-top: 2px;
+}
+.settings-next-group-card {
+  background: rgba(16, 23, 42, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-top-color: rgba(255, 255, 255, 0.24);
+  border-radius: 22px;
+  overflow: hidden;
+  backdrop-filter: blur(16px);
+}
+.settings-next-row {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  transition: background 0.18s ease, transform 0.16s ease;
+}
+.settings-next-row:last-child { border-bottom: none; }
+.settings-next-row:hover {
+  background: rgba(56, 189, 248, 0.12);
+}
+.settings-next-row-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  color: #fff;
+  flex-shrink: 0;
+}
+.settings-next-row-icon.icon-appearance { background: linear-gradient(135deg, #38bdf8, #6366f1); }
+.settings-next-row-icon.icon-layout { background: linear-gradient(135deg, #06b6d4, #3b82f6); }
+.settings-next-row-icon.icon-playback { background: linear-gradient(135deg, #ec4899, #8b5cf6); }
+.settings-next-row-icon.icon-sources { background: linear-gradient(135deg, #10b981, #06b6d4); }
+.settings-next-row-icon.icon-runtimes { background: linear-gradient(135deg, #6366f1, #a855f7); }
+.settings-next-row-icon.icon-tools { background: linear-gradient(135deg, #f59e0b, #ef4444); }
+.settings-next-row-icon.icon-about { background: linear-gradient(135deg, #64748b, #334155); }
+.settings-next-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.settings-next-row-body strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text, #f8fafc);
+}
+.settings-next-row-body small {
+  font-size: 12.5px;
+  color: var(--muted, #94a3b8);
+}
+.settings-next-row-arrow {
+  font-size: 22px;
+  color: var(--muted, #94a3b8);
+  opacity: 0.72;
+}
+.settings-next-subbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.settings-next-subbar.hidden { display: none !important; }
+.settings-next-back-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text, #fff);
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.16s ease;
+}
+.settings-next-back-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.65);
+}
+.settings-next-subbar-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+/* ===== Windows 音乐中心整体放大字体、胶囊与高辨识度（同步安卓端布局） ===== */
+#view-music .music-hub-title {
+  font-size: 26px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.2px;
+}
+#view-music .music-hub-sub {
+  font-size: 14px !important;
+  margin-top: 4px !important;
+}
+#view-music .music-hub-tab {
+  font-size: 14.5px !important;
+  padding: 8px 18px !important;
+  font-weight: 600 !important;
+}
+#view-music .music-hub-sources {
+  gap: 10px !important;
+  padding: 6px 2px 10px !important;
+}
+#view-music .music-hub-sources button,
+#view-music .music-source-pill,
+#view-music .music-src-pill {
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+  padding: 9px 18px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+  color: rgba(248, 250, 252, 0.92) !important;
+  transition: all 0.18s ease !important;
+}
+#view-music .music-hub-sources button.active,
+#view-music .music-source-pill.active,
+#view-music .music-src-pill.active {
+  background: linear-gradient(135deg, #f59e0b, #d97706) !important;
+  color: #140d04 !important;
+  border-color: rgba(255, 241, 200, 0.85) !important;
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.35) !important;
+  font-weight: 800 !important;
+}
+#view-music .music-hub-subbar {
+  gap: 10px !important;
+  padding: 4px 2px 8px !important;
+  align-items: center !important;
+}
+#view-music .music-hub-subbar-label {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  color: rgba(226, 232, 240, 0.85) !important;
+}
+#view-music .music-hub-subbar button,
+#view-music .music-cat-pill,
+#view-music .music-line-pill {
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  padding: 8px 16px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: rgba(241, 245, 249, 0.90) !important;
+}
+#view-music .music-hub-subbar button.active,
+#view-music .music-cat-pill.active,
+#view-music .music-line-pill.active {
+  background: linear-gradient(135deg, #38bdf8, #6366f1) !important;
+  color: #ffffff !important;
+  border-color: rgba(186, 230, 253, 0.85) !important;
+  box-shadow: 0 5px 16px rgba(56, 189, 248, 0.34) !important;
+  font-weight: 700 !important;
+}
+.music-hub-quick-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 4px 2px 10px;
+}
+.music-quick-pill {
+  font-size: 13.5px;
+  font-weight: 600;
+  padding: 7px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: rgba(56, 189, 248, 0.10);
+  color: #bae6fd;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.music-quick-pill:hover,
+.music-quick-pill.active {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.55);
+}
+#view-music .music-hub-breadcrumb {
+  font-size: 14px !important;
+  padding: 6px 2px 10px !important;
+}
+#view-music .music-hub-board-rail {
+  width: 224px !important;
+  min-width: 224px !important;
+  gap: 8px !important;
+}
+#view-music .music-hub-board-rail button,
+#view-music .music-board-item {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  padding: 13px 14px !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  color: rgba(241, 245, 249, 0.90) !important;
+  position: relative;
+}
+#view-music .music-hub-board-rail button.active,
+#view-music .music-board-item.active {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.24), rgba(245, 158, 11, 0.08)) !important;
+  border-color: rgba(245, 158, 11, 0.68) !important;
+  color: #fde68a !important;
+  font-weight: 800 !important;
+  box-shadow: inset 4px 0 0 #f59e0b !important;
+}
+#view-music .music-tree-row {
+  padding: 13px 16px !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  background: rgba(255, 255, 255, 0.045) !important;
+  gap: 14px !important;
+}
+#view-music .music-tree-row:hover {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border-color: rgba(56, 189, 248, 0.48) !important;
+}
+#view-music .music-tree-index {
+  font-size: 14.5px !important;
+  font-weight: 700 !important;
+  min-width: 30px !important;
+  color: #fbbf24 !important;
+}
+#view-music .music-tree-title {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  color: #f8fafc !important;
+  line-height: 1.35 !important;
+}
+#view-music .music-tree-sub {
+  font-size: 13px !important;
+  color: rgba(203, 213, 225, 0.80) !important;
+  margin-top: 3px !important;
+}
+#view-music .music-board-header h3,
+#view-music .music-board-hero-title {
+  font-size: 20px !important;
+  font-weight: 800 !important;
+}
+#view-music .music-route-pill,
+#view-music .music-quality-pill {
+  font-size: 13.5px !important;
+  padding: 7px 14px !important;
+  font-weight: 600 !important;
+}

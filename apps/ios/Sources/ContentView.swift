@@ -18,6 +18,7 @@ struct SolisReelApp: App {
 
 struct MainTabView: View {
     @EnvironmentObject var store: AppStore
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -43,6 +44,16 @@ struct MainTabView: View {
                     .tag(4)
             }
             .tint(store.theme.accent)
+            .onChange(of: store.selectedTab) { _, newTab in
+                if newTab != 3 {
+                    MusicPlayerManager.shared.stopAndReset()
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background {
+                    MusicPlayerManager.shared.stopAndReset()
+                }
+            }
 
             if let toast = store.toastMessage {
                 Text(toast)
