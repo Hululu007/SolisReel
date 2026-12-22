@@ -3,8 +3,12 @@ package com.solisreel.android
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -958,34 +962,75 @@ fun MusicPlayerScreen(
     val activeIdx = remember(state.lyrics, state.positionMs) {
         activeLyricIndex(state.lyrics, state.positionMs)
     }
+    val isTvPlayer = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
+    var showTvControls by remember { mutableStateOf(true) }
+    var tvControlTick by remember { mutableStateOf(0) }
+    val frPlayerStageRoot = remember { FocusRequester() }
+    val controlsVisible = !isTvPlayer || showTvControls
+
+    LaunchedEffect(isTvPlayer, showTvControls, tvControlTick, showQueueSheet, showQualitySheet, playlistPickerTrack) {
+        if (isTvPlayer && showTvControls && !showQueueSheet && !showQualitySheet && playlistPickerTrack == null) {
+            kotlinx.coroutines.delay(5_000L)
+            showTvControls = false
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF120E0B))
+            .then(if (isTvPlayer) Modifier.focusRequester(frPlayerStageRoot).focusable() else Modifier)
             .onPreviewKeyEvent { ev ->
+                if (isTvPlayer && ev.type == KeyEventType.KeyDown && !showQueueSheet && !showQualitySheet && playlistPickerTrack == null) {
+                    if (!showTvControls) {
+                        when (ev.key) {
+                            Key.DirectionUp -> {
+                                showTvControls = true
+                                tvControlTick += 1
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                if (!state.isResolving) MusicPlaybackManager.togglePlayPause()
+                                showTvControls = true
+                                tvControlTick += 1
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
+                                return@onPreviewKeyEvent true
+                            }
+                            else -> {}
+                        }
+                    } else if (ev.key != Key.Back) {
+                        tvControlTick += 1
+                    }
+                }
                 if (ev.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
                 when (ev.key) {
                     Key.MediaPlayPause, Key.Spacebar -> {
                         if (!state.isResolving) MusicPlaybackManager.togglePlayPause()
+                        if (isTvPlayer) tvControlTick += 1
                         true
                     }
                     Key.MediaNext, Key.ChannelUp -> {
                         MusicPlaybackManager.skipNext()
+                        if (isTvPlayer) tvControlTick += 1
                         true
                     }
                     Key.MediaPrevious, Key.ChannelDown -> {
                         MusicPlaybackManager.skipPrevious()
+                        if (isTvPlayer) tvControlTick += 1
                         true
                     }
                     Key.MediaFastForward -> {
                         val target = (state.positionMs + 10_000L).coerceAtMost(state.durationMs.coerceAtLeast(0L))
                         MusicPlaybackManager.seekTo(target)
+                        if (isTvPlayer) tvControlTick += 1
                         true
                     }
                     Key.MediaRewind -> {
                         val target = (state.positionMs - 10_000L).coerceAtLeast(0L)
                         MusicPlaybackManager.seekTo(target)
+                        if (isTvPlayer) tvControlTick += 1
                         true
                     }
                     else -> false
@@ -1034,7 +1079,6 @@ fun MusicPlayerScreen(
             }
         }
 
-        val isTvPlayer = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
         val routesForNav = state.session?.routes.orEmpty()
         val hasQualityBtn = routesForNav.size > 1
         val hasFavRow = currentSavedTrack != null && !(showFullLyrics && isLandscapePlayer)
@@ -1049,10 +1093,17 @@ fun MusicPlayerScreen(
         val frPlay = remember { FocusRequester() }
         val frNext = remember { FocusRequester() }
         val frQueue = remember { FocusRequester() }
-        LaunchedEffect(isTvPlayer, showQueueSheet, showQualitySheet, playlistPickerTrack) {
+        LaunchedEffect(isTvPlayer, showTvControls, showQueueSheet, showQualitySheet, playlistPickerTrack) {
             if (isTvPlayer && !showQueueSheet && !showQualitySheet && playlistPickerTrack == null) {
-                kotlinx.coroutines.delay(90L)
-                runCatching { frPlay.requestFocus() }
+                if (showTvControls) {
+                    for (waitMs in listOf(100L, 200L)) {
+                        kotlinx.coroutines.delay(waitMs)
+                        if (runCatching { frPlay.requestFocus(); true }.getOrDefault(false)) break
+                    }
+                } else {
+                    kotlinx.coroutines.delay(100L)
+                    runCatching { frPlayerStageRoot.requestFocus() }
+                }
             }
         }
 
@@ -1064,6 +1115,16 @@ fun MusicPlayerScreen(
                 .padding(horizontal = if (isLandscapePlayer) 24.dp else 20.dp, vertical = if (isLandscapePlayer) 6.dp else 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Top bar + Quality/Route/Spectrum pills（TV端5秒无操作随底部按钮同步隐藏，按上键呼出）
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(260)) + fadeIn(tween(220)),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(260)) + fadeOut(tween(180))
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
             // Top bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1216,6 +1277,8 @@ fun MusicPlayerScreen(
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                     )
+                }
+            }
                 }
             }
 
@@ -1440,6 +1503,11 @@ fun MusicPlayerScreen(
                                 }
                             }
                             if (hasBottomWideViz) {
+                                val targetVizH by animateDpAsState(
+                                    targetValue = if (isLargeLandscape) (if (controlsVisible) 54.dp else 72.dp) else 38.dp,
+                                    animationSpec = tween(260),
+                                    label = "tv_viz_height"
+                                )
                                 Spacer(modifier = Modifier.height(if (isLargeLandscape) 6.dp else 4.dp))
                                 MusicSpectrumOverlay(
                                     style = vizStyle,
@@ -1447,7 +1515,8 @@ fun MusicPlayerScreen(
                                     seed = state.trackTitle.hashCode(),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(if (isLargeLandscape) 54.dp else 38.dp)
+                                        .padding(bottom = if (isTvPlayer && !controlsVisible) 10.dp else 0.dp)
+                                        .height(targetVizH)
                                 )
                             }
                         }
@@ -1605,6 +1674,16 @@ fun MusicPlayerScreen(
                 }
             }
 
+            // Bottom controls（TV端5秒无操作自动隐藏，频谱跟随下沉到底部；按遥控器上键呼出，频谱跟随上移）
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(260)) + fadeIn(tween(220)),
+                exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(260)) + fadeOut(tween(180))
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
             // Favorite & Playlist quick actions
             if (currentSavedTrack != null && !(showFullLyrics && isLandscapePlayer)) {
                 Row(
@@ -1881,6 +1960,8 @@ fun MusicPlayerScreen(
                         softWrap = false,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                     )
+                }
+            }
                 }
             }
         }
