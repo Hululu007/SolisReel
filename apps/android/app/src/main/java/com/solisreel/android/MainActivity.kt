@@ -2715,6 +2715,13 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
             } else {
                 Modifier.fillMaxSize()
             }
+            val nextRecentHistory = remember(vodItems.size, selectedTypeId, inlineSearchActive, folderStack.size) {
+                if (BuildConfig.IS_NEXT_UI && !isTvPosterWall && selectedTypeId == null && !inlineSearchActive && folderStack.isEmpty()) {
+                    PlayerPrefs.listWatchHistory(context).take(8)
+                } else {
+                    emptyList()
+                }
+            }
             Box(modifier = tvGridModifier) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(posterColumns),
@@ -2724,26 +2731,23 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                 modifier = Modifier.fillMaxSize(),
                 state = gridState
             ) {
-                if (BuildConfig.IS_NEXT_UI && !isTvPosterWall && selectedTypeId == null && !inlineSearchActive && folderStack.isEmpty()) {
-                    val recentHistory = remember(vodItems.size) { PlayerPrefs.listWatchHistory(context).take(8) }
-                    if (recentHistory.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "next_continue_watching") {
-                            com.solisreel.android.next.NextContinueWatchingStrip(
-                                historyItems = recentHistory,
-                                onClickItem = { h ->
-                                    openVodFast(
-                                        VodItem(
-                                            id = h.vodId,
-                                            title = h.title,
-                                            poster = h.poster,
-                                            remarks = h.episodeName,
-                                            sourceKey = h.sourceKey,
-                                            sourceName = ""
-                                        )
+                if (nextRecentHistory.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "next_continue_watching") {
+                        com.solisreel.android.next.NextContinueWatchingStrip(
+                            historyItems = nextRecentHistory,
+                            onClickItem = { h ->
+                                openVodFast(
+                                    VodItem(
+                                        id = h.vodId,
+                                        title = h.title,
+                                        poster = h.poster,
+                                        remarks = h.episodeName,
+                                        sourceKey = h.sourceKey,
+                                        sourceName = ""
                                     )
-                                }
-                            )
-                        }
+                                )
+                            }
+                        )
                     }
                 }
                 if (showImmersiveHero) {
@@ -4037,8 +4041,8 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }.getOrDefault("0.1")
         }
         val loggedDrives = remember(driveCookiesMap) {
-            listOf("quark", "uc", "baidu", "aliyun").count { prov ->
-                isLoggedInForProvider(prov, driveCookiesMap[prov].orEmpty())
+            listOf("quark", "uc", "uc_tv", "baidu", "aliyun").count { prov ->
+                driveCookiesMap[prov].orEmpty().isNotBlank()
             }
         }
         com.solisreel.android.next.NextSettingsOverview(

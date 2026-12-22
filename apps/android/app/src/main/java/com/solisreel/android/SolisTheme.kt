@@ -416,7 +416,7 @@ val SOLIS_THEMES: List<SolisThemeSpec> = listOf(
             surfaceContainer = Color(0xFF0C0D12),
             surfaceContainerHighest = Color(0xFF161822)
         )
-    )
+    ),
     SolisThemeSpec(
         id = "next_obsidian",
         name = "极夜液态玻璃",
