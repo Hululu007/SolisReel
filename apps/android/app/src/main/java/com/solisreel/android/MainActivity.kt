@@ -5962,6 +5962,8 @@ fun Media3PlayerOverlay(
     val bottomFirstFocusRequester = remember { FocusRequester() }
     var tvControlsFocusTarget by remember { mutableStateOf("center") }
     var tvControlInteractionNonce by remember { mutableIntStateOf(0) }
+    var tvLongSeekDir by remember { mutableIntStateOf(0) }
+    var tvLongSeekTargetMs by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(tvPlayerMode, session.directUrl) {
         if (tvPlayerMode) {
             kotlinx.coroutines.delay(140L)
@@ -5972,19 +5974,38 @@ fun Media3PlayerOverlay(
             }
         }
     }
-    LaunchedEffect(tvPlayerMode, showControls, isLocked, resolving, playErrorMsg, tvControlsFocusTarget) {
+    LaunchedEffect(
+        tvPlayerMode,
+        showControls,
+        isLocked,
+        resolving,
+        playErrorMsg,
+        tvControlsFocusTarget,
+        showEpisodePicker,
+        showSettingsSheet,
+        showSleepDialog,
+        showSubtitleDialog,
+        showCastDialog,
+        activeBottomPanel
+    ) {
         if (!tvPlayerMode) return@LaunchedEffect
+        val anyDialog = showEpisodePicker || showSettingsSheet || showSleepDialog || showSubtitleDialog || showCastDialog
+        if (anyDialog) return@LaunchedEffect
         if (showControls && !isLocked) {
-            kotlinx.coroutines.delay(120L)
-            val ok = when (tvControlsFocusTarget) {
-                "bottom" -> runCatching { bottomFirstFocusRequester.requestFocus(); true }.getOrDefault(false)
-                else -> runCatching { centerPlayFocusRequester.requestFocus(); true }.getOrDefault(false)
+            if (activeBottomPanel.isEmpty()) {
+                for (waitMs in listOf(110L, 180L)) {
+                    kotlinx.coroutines.delay(waitMs)
+                    val ok = when (tvControlsFocusTarget) {
+                        "bottom" -> runCatching { bottomFirstFocusRequester.requestFocus(); true }.getOrDefault(false)
+                        else -> runCatching { centerPlayFocusRequester.requestFocus(); true }.getOrDefault(false)
+                    }
+                    if (!ok) {
+                        runCatching { bottomFirstFocusRequester.requestFocus() }
+                    }
+                }
             }
-            if (!ok) {
-                runCatching { bottomFirstFocusRequester.requestFocus() }
-            }
-        } else if (!showControls && !showEpisodePicker && !showSettingsSheet && !showSleepDialog && !showSubtitleDialog && !showCastDialog) {
-            kotlinx.coroutines.delay(80L)
+        } else if (!showControls) {
+            kotlinx.coroutines.delay(110L)
             runCatching { playerRootFocusRequester.requestFocus() }
         }
     }
@@ -5995,6 +6016,20 @@ fun Media3PlayerOverlay(
             .focusRequester(playerRootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { ev ->
+                if (tvPlayerMode && ev.type == KeyEventType.KeyUp &&
+                    (ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight) &&
+                    tvLongSeekDir != 0
+                ) {
+                    val commitTarget = tvLongSeekTargetMs
+                    tvLongSeekDir = 0
+                    tvLongSeekTargetMs = null
+                    isSeeking = false
+                    gestureHint = null
+                    if (commitTarget != null && !session.isLive) {
+                        engineSeekTo(commitTarget)
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 if (ev.type == KeyEventType.KeyDown) {
                     if (showControls) {
                         tvControlInteractionNonce += 1
@@ -6041,6 +6076,29 @@ fun Media3PlayerOverlay(
                     }
                     return@onPreviewKeyEvent true
                 }
+                // 正在进行遥控器左右长按快进/快退时，持续接管左右按键并加速预览
+                if (tvLongSeekDir != 0 && (ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight) && !session.isLive) {
+                    val dir = if (ev.key == Key.DirectionRight) 1 else -1
+                    val rep = ev.nativeKeyEvent.repeatCount
+                    val stepMs = when {
+                        rep >= 10 -> 30_000L
+                        rep >= 4 -> 20_000L
+                        else -> 10_000L
+                    }
+                    val dur = engineDurationMs().coerceAtLeast(durationMs)
+                    val base = tvLongSeekTargetMs ?: engineCurrentPosMs()
+                    val next = (base + dir * stepMs).let { t ->
+                        val minClamped = t.coerceAtLeast(0L)
+                        if (dur > 0L) minClamped.coerceAtMost(dur) else minClamped
+                    }
+                    tvLongSeekDir = dir
+                    tvLongSeekTargetMs = next
+                    isSeeking = true
+                    seekPreviewMs = next
+                    val prefix = if (dir > 0) "⏩ 快进" else "⏪ 快退"
+                    gestureHint = "$prefix ${formatTimeMs(next)} / ${formatTimeMs(dur)}"
+                    return@onPreviewKeyEvent true
+                }
                 // 控制栏展开或有弹窗时完全放行方向键与确定键，让顶部/中间/底部全部悬浮按钮自由遥控选择与操作
                 if (showControls || hasOverlay) {
                     return@onPreviewKeyEvent false
@@ -6051,22 +6109,27 @@ fun Media3PlayerOverlay(
                         showControls = true
                         true
                     }
-                    Key.DirectionLeft -> {
+                    Key.DirectionLeft, Key.DirectionRight -> {
                         if (!session.isLive) {
-                            val target = (engineCurrentPosMs() - 10_000L).coerceAtLeast(0L)
-                            engineSeekTo(target)
-                            tvControlsFocusTarget = "center"
-                            showControls = true
-                            true
-                        } else false
-                    }
-                    Key.DirectionRight -> {
-                        if (!session.isLive) {
-                            val dur = engineDurationMs()
-                            val target = (engineCurrentPosMs() + 10_000L).let { if (dur > 0L) it.coerceAtMost(dur) else it }
-                            engineSeekTo(target)
-                            tvControlsFocusTarget = "center"
-                            showControls = true
+                            val dir = if (ev.key == Key.DirectionRight) 1 else -1
+                            val rep = ev.nativeKeyEvent.repeatCount
+                            val stepMs = when {
+                                rep >= 10 -> 30_000L
+                                rep >= 4 -> 20_000L
+                                else -> 10_000L
+                            }
+                            val dur = engineDurationMs().coerceAtLeast(durationMs)
+                            val base = tvLongSeekTargetMs ?: engineCurrentPosMs()
+                            val target = (base + dir * stepMs).let { t ->
+                                val minClamped = t.coerceAtLeast(0L)
+                                if (dur > 0L) minClamped.coerceAtMost(dur) else minClamped
+                            }
+                            tvLongSeekDir = dir
+                            tvLongSeekTargetMs = target
+                            isSeeking = true
+                            seekPreviewMs = target
+                            val prefix = if (dir > 0) "⏩ 快进" else "⏪ 快退"
+                            gestureHint = "$prefix ${formatTimeMs(target)} / ${formatTimeMs(dur)}"
                             true
                         } else false
                     }
@@ -7078,19 +7141,25 @@ if (showDownloaderPickerDialog) {
                             HorizontalDivider()
                             OutlinedButton(onClick = { localSubLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("导入本地字幕 (.srt/.ass/.vtt)") }; Text("在线网络搜索字幕", style = MaterialTheme.typography.labelLarge)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = onlineSubQuery,
-                                    onValueChange = { onlineSubQuery = it },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    placeholder = { Text("输入片名") }
-                                )
-                                Button(onClick = {
-                                    if (onlineSubQuery.isBlank()) return@Button
+                                if (!tvPlayerMode) {
+                                    OutlinedTextField(
+                                        value = onlineSubQuery,
+                                        onValueChange = { onlineSubQuery = it },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                        placeholder = { Text("输入片名") }
+                                    )
+                                }
+                                Button(
+                                    modifier = if (tvPlayerMode) Modifier.fillMaxWidth() else Modifier,
+                                    onClick = {
+                                    val kw = onlineSubQuery.trim().ifBlank { session.title.substringBefore(" - ").trim() }
+                                    if (kw.isBlank()) return@Button
+                                    onlineSubQuery = kw
                                     onlineSubSearching = true
                                     playerScope.launch {
                                         val arr = runCatching {
-                                            SolisNative.call("subtitle_search_online", JSONObject().apply { put("keyword", onlineSubQuery.trim()) }) as? JSONArray
+                                            SolisNative.call("subtitle_search_online", JSONObject().apply { put("keyword", kw) }) as? JSONArray
                                         }.getOrNull()
                                         val list = mutableListOf<JSONObject>()
                                         if (arr != null) {
@@ -7099,7 +7168,7 @@ if (showDownloaderPickerDialog) {
                                         onlineSubResults = list; onlineSubSearched = true
                                         onlineSubSearching = false
                                     }
-                                }) { Text("搜索") }
+                                }) { Text(if (tvPlayerMode) "一键在线搜索「${onlineSubQuery.ifBlank { session.title.substringBefore(" - ") }}」字幕" else "搜索") }
                             }
                             if (onlineSubSearching) {
                                 Text("正在搜索在线字幕...", style = MaterialTheme.typography.bodySmall)

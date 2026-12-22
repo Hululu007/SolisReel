@@ -2035,7 +2035,8 @@ fun MusicPlayerScreen(
 @Composable
 fun MusicMiniPlayerBar(
     onExpand: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    expandFocusRequester: FocusRequester? = null
 ) {
     val mt = rememberMusicThemePalette()
     val state by MusicPlaybackManager.state.collectAsState()
@@ -2058,15 +2059,24 @@ fun MusicMiniPlayerBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)
-            .musicTvFocusable { onExpand() }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .then(if (expandFocusRequester != null) Modifier.focusRequester(expandFocusRequester) else Modifier)
+                    .musicTvFocusable(cornerRadius = 14.dp) { onExpand() }
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = mt.accentSoft,
@@ -2110,6 +2120,7 @@ fun MusicMiniPlayerBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
             }
             IconButton(
                 onClick = { MusicPlaybackManager.togglePlayPause() },
@@ -2729,6 +2740,13 @@ fun MusicHubScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+        val isTvHubGlobal = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
+        val frHubSource = remember { FocusRequester() }
+        val frHubLine = remember { FocusRequester() }
+        val frHubBoardActive = remember { FocusRequester() }
+        val frHubSongFirst = remember { FocusRequester() }
+        val frHubMiniBar = remember { FocusRequester() }
+        val frHubBottomNav = remember { FocusRequester() }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -2807,6 +2825,11 @@ fun MusicHubScreen(
                                 .background(mt.accentSoft)
                                 .border(1.dp, mt.accent.copy(alpha = 0.45f), CircleShape)
                                 .focusRequester(hubInitFocusRequester)
+                                .then(
+                                    if (isTvHubGlobal && activeHubTab == 0 && musicSources.isNotEmpty()) {
+                                        Modifier.focusProperties { down = frHubSource }
+                                    } else Modifier
+                                )
                                 .musicTvFocusable(cornerRadius = 999.dp) { onBack() }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center
@@ -2826,7 +2849,12 @@ fun MusicHubScreen(
                                 .clip(CircleShape)
                                 .background(mt.accentSoft)
                                 .border(1.dp, mt.accent.copy(alpha = 0.45f), CircleShape)
-                                .musicTvFocusable { onOpenImport() }
+                                .then(
+                                    if (isTvHubGlobal && activeHubTab == 0 && musicSources.isNotEmpty()) {
+                                        Modifier.focusProperties { down = frHubLine }
+                                    } else Modifier
+                                )
+                                .musicTvFocusable(cornerRadius = 999.dp) { onOpenImport() }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -3880,7 +3908,8 @@ fun MusicHubScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(38.dp)
-                                .musicTvFocusable { showSourceMenu = true }
+                                .then(if (isTvHubGlobal) Modifier.focusRequester(frHubSource) else Modifier)
+                                .musicTvFocusable(cornerRadius = 999.dp) { showSourceMenu = true }
                         ) {
                             Row(
                                 modifier = Modifier
@@ -3938,7 +3967,8 @@ fun MusicHubScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(38.dp)
-                                .musicTvFocusable(enabled = lineOptions.isNotEmpty()) { showLineMenu = true }
+                                .then(if (isTvHubGlobal) Modifier.focusRequester(frHubLine) else Modifier)
+                                .musicTvFocusable(enabled = lineOptions.isNotEmpty(), cornerRadius = 999.dp) { showLineMenu = true }
                         ) {
                             Row(
                                 modifier = Modifier
@@ -4032,14 +4062,25 @@ fun MusicHubScreen(
                                 )
                             }
                         } else {
-                            items(lineBoards) { board ->
+                            val activeBoardIdx = lineBoards.indexOfFirst { it.id == selectedCategoryId }.let { if (it >= 0) it else 0 }
+                            itemsIndexed(lineBoards) { bIdx, board ->
                                 val active = selectedCategoryId == board.id
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = if (active) Color(0x2EF3B848) else Color(0x10FFFFFF),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .musicTvFocusable {
+                                        .then(if (isTvHubGlobal && bIdx == activeBoardIdx) Modifier.focusRequester(frHubBoardActive) else Modifier)
+                                        .then(
+                                            if (isTvHubGlobal) {
+                                                Modifier.onPreviewKeyEvent { ev ->
+                                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight) {
+                                                        runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
+                                                    } else false
+                                                }
+                                            } else Modifier
+                                        )
+                                        .musicTvFocusable(cornerRadius = 10.dp) {
                                             activeQuickTag = ""
                                             isRightSearchList = false
                                             selectedCategoryId = board.id
@@ -4396,7 +4437,29 @@ fun MusicHubScreen(
                                         color = mt.surfaceSubtle,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .musicTvFocusable { playFromInlineBoard(idx) }
+                                            .then(if (isTvHubGlobal && idx == 0) Modifier.focusRequester(frHubSongFirst) else Modifier)
+                                            .then(
+                                                if (isTvHubGlobal) {
+                                                    Modifier.onPreviewKeyEvent { ev ->
+                                                        if (ev.type == KeyEventType.KeyDown) {
+                                                            when (ev.key) {
+                                                                Key.DirectionLeft -> {
+                                                                    runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
+                                                                }
+                                                                Key.DirectionRight -> {
+                                                                    if (musicPlayState.active) {
+                                                                        runCatching { frHubMiniBar.requestFocus(); true }.getOrDefault(false)
+                                                                    } else {
+                                                                        runCatching { frHubBottomNav.requestFocus(); true }.getOrDefault(false)
+                                                                    }
+                                                                }
+                                                                else -> false
+                                                            }
+                                                        } else false
+                                                    }
+                                                } else Modifier
+                                            )
+                                            .musicTvFocusable(cornerRadius = 12.dp) { playFromInlineBoard(idx) }
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -4619,6 +4682,7 @@ fun MusicHubScreen(
             if (musicPlayState.active) {
                 MusicMiniPlayerBar(
                     onExpand = onOpenMiniPlayer,
+                    expandFocusRequester = if (isTvHubGlobal) frHubMiniBar else null,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
             }
@@ -4647,13 +4711,23 @@ fun MusicHubScreen(
                     ) {
                         musicNavItems.forEach { (idx, label, icon) ->
                             val selected = activeHubTab == idx
+                            val navFocusMod = if (isTvHubGlobal) {
+                                Modifier
+                                    .then(if (idx == 0) Modifier.focusRequester(frHubBottomNav) else Modifier)
+                                    .then(
+                                        if (musicPlayState.active) {
+                                            Modifier.focusProperties { up = frHubMiniBar }
+                                        } else Modifier
+                                    )
+                            } else Modifier
                             if (isCompactLandscape) {
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(20.dp))
                                         .background(if (selected) mt.accentSoft else Color.Transparent)
-                                        .musicTvFocusable {
+                                        .then(navFocusMod)
+                                        .musicTvFocusable(cornerRadius = 20.dp) {
                                             activeHubTab = idx
                                             if (idx != 2) selectedPlaylistId = null
                                         }
