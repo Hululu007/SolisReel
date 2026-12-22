@@ -126,8 +126,25 @@ mod webview2_preflight {
 
 fn main() {
     #[cfg(windows)]
-    if !webview2_preflight::ensure_webview2_or_prompt() {
-        return;
+    {
+        // 避免 Windows 11 高刷屏（如 240Hz）下 WebView2 全屏触发 DirectComposition/MPO 导致鼠标指针卡死冻结；
+        // libmpv 视频渲染位于独立 Win32 WS_POPUP 窗口（vo=gpu-next + d3d11），完全不受影响。
+        let extra_flags = "--disable-direct-composition --disable-direct-composition-video-overlays";
+        let merged = match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+            Ok(existing) if !existing.trim().is_empty() => {
+                if existing.contains("--disable-direct-composition") {
+                    existing
+                } else {
+                    format!("{} {}", existing.trim(), extra_flags)
+                }
+            }
+            _ => extra_flags.to_string(),
+        };
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged);
+
+        if !webview2_preflight::ensure_webview2_or_prompt() {
+            return;
+        }
     }
     solis_reel::run();
 }

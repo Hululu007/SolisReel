@@ -512,102 +512,160 @@ struct MusicPlayerSheetView: View {
     @State private var vinylAngle: Double = 0
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [store.theme.surface, store.theme.background],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+        GeometryReader { geo in
+            let isLandscape = geo.size.width > geo.size.height
+            let discSize: CGFloat = isLandscape
+                ? min(max(geo.size.height * 0.56, 240), 360)
+                : 220
 
-            VStack(spacing: 18) {
-                HStack {
-                    Spacer()
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            fullScreenLyrics.toggle()
-                        }
-                    } label: {
-                        Text(fullScreenLyrics ? "退出全屏歌词" : "全屏歌词")
-                            .font(.caption.bold())
-                            .foregroundColor(.black)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(store.theme.accent, in: Capsule())
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
+            ZStack {
+                LinearGradient(
+                    colors: [store.theme.surface, store.theme.background],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .ignoresSafeArea()
 
-                if let track = music.currentTrack {
-                    if !fullScreenLyrics {
-                        // Rotating Vinyl Cover
-                        AsyncImage(url: URL(string: track.coverURL)) { phase in
-                            if let img = phase.image {
-                                img.resizable().scaledToFill()
-                            } else {
-                                store.theme.surface
+                VStack(spacing: isLandscape ? 14 : 18) {
+                    HStack {
+                        Spacer()
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                fullScreenLyrics.toggle()
                             }
+                        } label: {
+                            Text(fullScreenLyrics ? "退出全屏歌词" : "全屏歌词")
+                                .font(.caption.bold())
+                                .foregroundColor(.black)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(store.theme.accent, in: Capsule())
                         }
-                        .frame(width: 210, height: 210)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(store.theme.accent.opacity(0.65), lineWidth: 3))
-                        .rotationEffect(.degrees(vinylAngle))
-                        .onAppear {
-                            if music.isPlaying {
-                                withAnimation(.linear(duration: 18).repeatForever(autoreverses: false)) {
-                                    vinylAngle = 360
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
+
+                    if let track = music.currentTrack {
+                        if isLandscape && !fullScreenLyrics {
+                            HStack(spacing: 36) {
+                                VStack(spacing: 14) {
+                                    AsyncImage(url: URL(string: track.coverURL)) { phase in
+                                        if let img = phase.image {
+                                            img.resizable().scaledToFill()
+                                        } else {
+                                            store.theme.surface
+                                        }
+                                    }
+                                    .frame(width: discSize, height: discSize)
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(store.theme.accent.opacity(0.65), lineWidth: 3.5))
+                                    .rotationEffect(.degrees(vinylAngle))
+                                    .onAppear {
+                                        if music.isPlaying {
+                                            withAnimation(.linear(duration: 18).repeatForever(autoreverses: false)) {
+                                                vinylAngle = 360
+                                            }
+                                        }
+                                    }
+
+                                    VStack(spacing: 6) {
+                                        Text(track.title)
+                                            .font(.title2.bold())
+                                            .foregroundColor(.white)
+                                            .lineLimit(1)
+                                        Text(track.artist)
+                                            .font(.body)
+                                            .foregroundColor(.white.opacity(0.75))
+                                    }
+                                }
+                                .frame(maxWidth: geo.size.width * 0.44)
+
+                                ScrollView {
+                                    VStack(spacing: 16) {
+                                        ForEach(music.lyricLines) { line in
+                                            Text(line.text)
+                                                .font(.title3.bold())
+                                                .foregroundColor(.white.opacity(0.92))
+                                                .multilineTextAlignment(.center)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 20)
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                            .padding(.horizontal, 28)
+                        } else {
+                            if !fullScreenLyrics {
+                                // Rotating Vinyl Cover
+                                AsyncImage(url: URL(string: track.coverURL)) { phase in
+                                    if let img = phase.image {
+                                        img.resizable().scaledToFill()
+                                    } else {
+                                        store.theme.surface
+                                    }
+                                }
+                                .frame(width: discSize, height: discSize)
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(store.theme.accent.opacity(0.65), lineWidth: 3))
+                                .rotationEffect(.degrees(vinylAngle))
+                                .onAppear {
+                                    if music.isPlaying {
+                                        withAnimation(.linear(duration: 18).repeatForever(autoreverses: false)) {
+                                            vinylAngle = 360
+                                        }
+                                    }
+                                }
+
+                                VStack(spacing: 4) {
+                                    Text(track.title)
+                                        .font(.title3.bold())
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                    Text(track.artist)
+                                        .font(.subheadline)
+                                        .foregroundColor(.white.opacity(0.7))
                                 }
                             }
+
+                            // Synced Lyrics Scroll
+                            ScrollView {
+                                VStack(spacing: isLandscape ? 18 : 12) {
+                                    ForEach(music.lyricLines) { line in
+                                        Text(line.text)
+                                            .font(fullScreenLyrics ? (isLandscape ? .title.bold() : .title3.bold()) : .subheadline)
+                                            .foregroundColor(.white.opacity(0.9))
+                                            .multilineTextAlignment(.center)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                            }
+                            .frame(maxHeight: fullScreenLyrics ? .infinity : 140)
                         }
 
-                        VStack(spacing: 4) {
-                            Text(track.title)
-                                .font(.title3.bold())
-                                .foregroundColor(.white)
-                                .lineLimit(1)
-                            Text(track.artist)
-                                .font(.subheadline)
-                                .foregroundColor(.white.opacity(0.7))
-                        }
-                    }
+                        // Progress & Controls
+                        VStack(spacing: 10) {
+                            Slider(
+                                value: Binding(
+                                    get: { music.currentTime },
+                                    set: { music.seek(to: $0) }
+                                ),
+                                in: 0...max(music.duration, 1)
+                            )
+                            .tint(store.theme.accent)
 
-                    // Synced Lyrics Scroll
-                    ScrollView {
-                        VStack(spacing: 12) {
-                            ForEach(music.lyricLines) { line in
-                                Text(line.text)
-                                    .font(fullScreenLyrics ? .title3.bold() : .subheadline)
-                                    .foregroundColor(.white.opacity(0.9))
-                                    .multilineTextAlignment(.center)
+                            Button {
+                                music.togglePlayPause()
+                            } label: {
+                                Image(systemName: music.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                                    .font(.system(size: isLandscape ? 64 : 56))
+                                    .foregroundColor(store.theme.accent)
                             }
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 24)
                     }
-                    .frame(maxHeight: fullScreenLyrics ? .infinity : 140)
-
-                    // Progress & Controls
-                    VStack(spacing: 10) {
-                        Slider(
-                            value: Binding(
-                                get: { music.currentTime },
-                                set: { music.seek(to: $0) }
-                            ),
-                            in: 0...max(music.duration, 1)
-                        )
-                        .tint(store.theme.accent)
-
-                        Button {
-                            music.togglePlayPause()
-                        } label: {
-                            Image(systemName: music.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.system(size: 56))
-                                .foregroundColor(store.theme.accent)
-                        }
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 24)
                 }
             }
         }

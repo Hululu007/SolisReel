@@ -1248,15 +1248,16 @@ fun MusicPlayerScreen(
                                 Text(
                                     text = if (state.lyricsLoading) "正在匹配同步歌词..." else "暂无歌词（按返回或右上角退出全屏）",
                                     color = Color(0xBBFFFFFF),
-                                    fontSize = 16.sp
+                                    fontSize = if (landscapeMode) 22.sp else 16.sp
                                 )
                             }
                         } else {
+                            val isLargeLandscape = landscapeMode && (playerCfg.screenWidthDp >= 780 || isTvPlayer)
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(vertical = if (landscapeMode) 36.dp else 56.dp),
-                                verticalArrangement = Arrangement.spacedBy(if (landscapeMode) 16.dp else 14.dp),
+                                contentPadding = PaddingValues(vertical = if (landscapeMode) 40.dp else 56.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (isLargeLandscape) 20.dp else if (landscapeMode) 18.dp else 14.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 itemsIndexed(state.lyrics) { idx, line ->
@@ -1264,15 +1265,19 @@ fun MusicPlayerScreen(
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         modifier = Modifier
-                                            .fillMaxWidth(if (landscapeMode) 0.86f else 1f)
+                                            .fillMaxWidth(if (landscapeMode) 0.90f else 1f)
                                             .clip(RoundedCornerShape(12.dp))
                                             .then(if (!isTvPlayer) Modifier.clickable { MusicPlaybackManager.seekTo(line.timeMs) } else Modifier)
-                                            .padding(horizontal = 16.dp, vertical = 5.dp)
+                                            .padding(horizontal = 18.dp, vertical = 6.dp)
                                     ) {
                                         Text(
                                             text = line.text,
                                             color = if (isCurrent) playerAccent else Color(0x88FFFFFF),
-                                            fontSize = if (isCurrent) (if (landscapeMode) 23.sp else 20.sp) else (if (landscapeMode) 16.sp else 14.sp),
+                                            fontSize = if (isCurrent) {
+                                                if (isLargeLandscape) 34.sp else if (landscapeMode) 28.sp else 20.sp
+                                            } else {
+                                                if (isLargeLandscape) 23.sp else if (landscapeMode) 19.sp else 14.sp
+                                            },
                                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                                             textAlign = TextAlign.Center
                                         )
@@ -1280,9 +1285,9 @@ fun MusicPlayerScreen(
                                             Text(
                                                 text = line.trans,
                                                 color = if (isCurrent) Color(0xDDFFFFFF) else Color(0x55FFFFFF),
-                                                fontSize = if (landscapeMode) 14.sp else 12.sp,
+                                                fontSize = if (isLargeLandscape) 18.sp else if (landscapeMode) 15.sp else 12.sp,
                                                 textAlign = TextAlign.Center,
-                                                modifier = Modifier.padding(top = 3.dp)
+                                                modifier = Modifier.padding(top = 4.dp)
                                             )
                                         }
                                     }
@@ -1290,17 +1295,18 @@ fun MusicPlayerScreen(
                             }
                         }
                     } else if (landscapeMode) {
-                        // 横屏双栏：左侧动态旋转封面 + 右侧同步滚动歌词
+                        // 横屏双栏：左侧放大动态旋转封面 + 右侧大字号同步滚动歌词（横屏端/TV/车机/平板通用）
+                        val isLargeLandscape = playerCfg.screenWidthDp >= 780 || isTvPlayer
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                .padding(horizontal = if (isLargeLandscape) 16.dp else 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isLargeLandscape) 36.dp else 24.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .weight(0.42f)
+                                    .weight(0.45f)
                                     .fillMaxHeight(),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
@@ -1308,7 +1314,7 @@ fun MusicPlayerScreen(
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .fillMaxHeight(if (vizStyle != MusicVisualizerStyle.OFF && vizStyle != MusicVisualizerStyle.RING) 0.74f else 0.88f)
+                                        .fillMaxHeight(if (vizStyle != MusicVisualizerStyle.OFF && vizStyle != MusicVisualizerStyle.RING) 0.82f else 0.94f)
                                         .aspectRatio(1f)
                                         .then(if (!isTvPlayer) Modifier.clickable { showFullLyrics = true } else Modifier)
                                 ) {
@@ -1322,10 +1328,10 @@ fun MusicPlayerScreen(
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .fillMaxSize(if (vizStyle == MusicVisualizerStyle.RING) 0.74f else 0.92f)
+                                            .fillMaxSize(if (vizStyle == MusicVisualizerStyle.RING) 0.78f else 0.96f)
                                             .clip(CircleShape)
                                             .background(Color(0xFF1A1614))
-                                            .border(3.dp, playerAccent.copy(alpha = if (state.isPlaying) 0.72f else 0.3f), CircleShape)
+                                            .border(3.5.dp, playerAccent.copy(alpha = if (state.isPlaying) 0.75f else 0.32f), CircleShape)
                                             .graphicsLayer { rotationZ = coverRotation.value }
                                     ) {
                                         if (state.coverUrl.isNotBlank()) {
@@ -1340,27 +1346,27 @@ fun MusicPlayerScreen(
                                                 imageVector = Icons.Rounded.GraphicEq,
                                                 contentDescription = null,
                                                 tint = playerAccent,
-                                                modifier = Modifier.size(64.dp)
+                                                modifier = Modifier.size(if (isLargeLandscape) 84.dp else 68.dp)
                                             )
                                         }
                                         Box(
                                             modifier = Modifier
-                                                .size(22.dp)
+                                                .size(if (isLargeLandscape) 30.dp else 24.dp)
                                                 .clip(CircleShape)
                                                 .background(Color(0xCC120E0B))
-                                                .border(2.dp, Color(0x55FFFFFF), CircleShape)
+                                                .border(2.5.dp, Color(0x55FFFFFF), CircleShape)
                                         )
                                     }
                                 }
                                 if (vizStyle != MusicVisualizerStyle.OFF && vizStyle != MusicVisualizerStyle.RING) {
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     MusicSpectrumOverlay(
                                         style = vizStyle,
                                         isPlaying = state.isPlaying,
                                         seed = state.trackTitle.hashCode(),
                                         modifier = Modifier
-                                            .fillMaxWidth(0.85f)
-                                            .height(34.dp)
+                                            .fillMaxWidth(0.88f)
+                                            .height(if (isLargeLandscape) 44.dp else 36.dp)
                                     )
                                 }
                             }
@@ -1373,7 +1379,7 @@ fun MusicPlayerScreen(
                             }
                             Box(
                                 modifier = Modifier
-                                    .weight(0.58f)
+                                    .weight(0.55f)
                                     .fillMaxHeight(),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1386,44 +1392,50 @@ fun MusicPlayerScreen(
                                         Text(
                                             text = if (state.lyricsLoading) "正在匹配同步歌词..." else "暂无同步歌词",
                                             color = Color(0xAAFFFFFF),
-                                            fontSize = 15.sp
+                                            fontSize = if (isLargeLandscape) 20.sp else 17.sp
                                         )
                                         Text(
                                             text = "可点右上角「全屏歌词」切换视图",
                                             color = Color(0x66FFFFFF),
-                                            fontSize = 12.sp
+                                            fontSize = if (isLargeLandscape) 15.sp else 13.sp
                                         )
                                     }
                                 } else {
                                     LazyColumn(
                                         state = landLyricListState,
                                         modifier = Modifier.fillMaxSize(),
-                                        contentPadding = PaddingValues(vertical = 32.dp),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                                        horizontalAlignment = Alignment.Start
+                                        contentPadding = PaddingValues(vertical = 36.dp),
+                                        verticalArrangement = Arrangement.spacedBy(if (isLargeLandscape) 18.dp else 14.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         itemsIndexed(state.lyrics) { idx, line ->
                                             val isCurrent = idx == activeIdx
                                             Column(
-                                                horizontalAlignment = Alignment.Start,
+                                                horizontalAlignment = Alignment.CenterHorizontally,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clip(RoundedCornerShape(12.dp))
                                                     .then(if (!isTvPlayer) Modifier.clickable { MusicPlaybackManager.seekTo(line.timeMs) } else Modifier)
-                                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                                    .padding(horizontal = 14.dp, vertical = 5.dp)
                                             ) {
                                                 Text(
                                                     text = line.text,
                                                     color = if (isCurrent) playerAccent else Color(0x88FFFFFF),
-                                                    fontSize = if (isCurrent) 19.sp else 14.sp,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
+                                                    fontSize = if (isCurrent) {
+                                                        if (isLargeLandscape) 29.sp else 23.sp
+                                                    } else {
+                                                        if (isLargeLandscape) 20.sp else 17.sp
+                                                    },
+                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                                    textAlign = TextAlign.Center
                                                 )
                                                 if (line.trans.isNotBlank()) {
                                                     Text(
                                                         text = line.trans,
                                                         color = if (isCurrent) Color(0xCCFFFFFF) else Color(0x55FFFFFF),
-                                                        fontSize = 12.sp,
-                                                        modifier = Modifier.padding(top = 2.dp)
+                                                        fontSize = if (isLargeLandscape) 16.sp else 13.sp,
+                                                        textAlign = TextAlign.Center,
+                                                        modifier = Modifier.padding(top = 3.dp)
                                                     )
                                                 }
                                             }

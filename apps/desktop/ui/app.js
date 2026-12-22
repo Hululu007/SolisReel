@@ -670,10 +670,39 @@ function exitPlayerVisualMode() {
   exitMusicVisualMode();
   document.body.classList.remove('player-embedded-active', 'player-clean-hud', 'player-hud-hidden');
   stopTelemetryPolling();
-  invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false, hudVisible: true }).catch(() => {}); invoke('window_set_fullscreen', { fullscreen: false }).catch(() => {}); if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); } document.body.style.cursor = ''; document.documentElement.style.cursor = '';
+  invoke('player_set_viewport', { x: 0, y: 0, w: 1, h: 1, visible: false, hudVisible: true }).catch(() => {}); invoke('window_set_fullscreen', { fullscreen: false }).catch(() => {}); if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); } applyDesktopFullscreenClass(false); document.body.style.cursor = ''; document.documentElement.style.cursor = '';
 }
 
-window.addEventListener('keydown', (e) => { if (state.currentView === 'player' || isPlayerInputFocused()) return; if (e.key === 'Escape') { invoke('window_set_fullscreen', { fullscreen: false }).catch(() => {}); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } else if (e.key === 'F11') { e.preventDefault(); toggleFullscreenSafe(); } }); let fullscreenToggleLocked = false; async function toggleFullscreenSafe() { if (fullscreenToggleLocked) return; fullscreenToggleLocked = true; try { if (document.fullscreenElement) { await document.exitFullscreen(); } else { await invoke('window_toggle_fullscreen'); } } catch {} document.body.style.cursor = ''; document.documentElement.style.cursor = ''; $('view-player')?.classList.remove('hud-hidden', 'clean-hud'); $('player-viewport')?.classList.remove('hud-hidden'); document.body.classList.remove('player-hud-hidden', 'player-clean-hud'); requestAnimationFrame(() => syncViewportToNative()); setTimeout(() => syncViewportToNative(), 120); setTimeout(() => syncViewportToNative(), 320); setTimeout(() => { fullscreenToggleLocked = false; }, 350); } function clearPlayerHudTimer() {
+function applyDesktopFullscreenClass(isFs) {
+  const active = Boolean(isFs);
+  document.body.classList.toggle('is-fullscreen', active);
+  $('view-player')?.classList.toggle('is-fullscreen', active);
+}
+
+async function syncDesktopFullscreenClass() {
+  let isFs = Boolean(document.fullscreenElement);
+  if (!isFs) {
+    try {
+      const win = window.__TAURI__?.window?.getCurrentWindow?.();
+      if (win?.isFullscreen) isFs = Boolean(await win.isFullscreen());
+    } catch {}
+  }
+  applyDesktopFullscreenClass(isFs);
+  return isFs;
+}
+
+if (window.__TAURI__?.event?.listen) {
+  window.__TAURI__.event.listen('desktop-fullscreen-changed', (ev) => {
+    applyDesktopFullscreenClass(Boolean(ev?.payload));
+    document.body.style.cursor = '';
+    document.documentElement.style.cursor = '';
+  }).catch(() => {});
+}
+document.addEventListener('fullscreenchange', () => {
+  applyDesktopFullscreenClass(Boolean(document.fullscreenElement));
+});
+
+window.addEventListener('keydown', (e) => { if (state.currentView === 'player' || isPlayerInputFocused()) return; if (e.key === 'Escape') { invoke('window_set_fullscreen', { fullscreen: false }).catch(() => {}); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); applyDesktopFullscreenClass(false); } else if (e.key === 'F11') { e.preventDefault(); toggleFullscreenSafe(); } }); let fullscreenToggleLocked = false; async function toggleFullscreenSafe() { if (fullscreenToggleLocked) return; fullscreenToggleLocked = true; try { if (document.fullscreenElement) { await document.exitFullscreen(); applyDesktopFullscreenClass(false); } else { const nextFs = await invoke('window_toggle_fullscreen'); applyDesktopFullscreenClass(Boolean(nextFs)); } } catch { syncDesktopFullscreenClass(); } document.body.style.cursor = ''; document.documentElement.style.cursor = ''; $('view-player')?.classList.remove('hud-hidden', 'clean-hud'); $('player-viewport')?.classList.remove('hud-hidden'); document.body.classList.remove('player-hud-hidden', 'player-clean-hud'); requestAnimationFrame(() => syncViewportToNative()); setTimeout(() => { syncViewportToNative(); syncDesktopFullscreenClass(); }, 120); setTimeout(() => { syncViewportToNative(); syncDesktopFullscreenClass(); }, 320); setTimeout(() => { fullscreenToggleLocked = false; }, 350); } function clearPlayerHudTimer() {
   if (state.hudHideTimer) {
     clearTimeout(state.hudHideTimer);
     state.hudHideTimer = null;
@@ -709,9 +738,10 @@ function isPlayerInputFocused() {
 function schedulePlayerHudAutoHide() {
   clearPlayerHudTimer();
   if (state.currentView !== 'player') return;
+  if (state.audioVisualMode) return;
   if (state.drawerOpen || state.seeking || isPlayerInputFocused() || document.body.classList.contains('player-clean-hud')) return;
   state.hudHideTimer = setTimeout(() => {
-    if (state.currentView !== 'player' || state.drawerOpen || state.seeking || isPlayerInputFocused()) return;
+    if (state.currentView !== 'player' || state.audioVisualMode || state.drawerOpen || state.seeking || isPlayerInputFocused()) return;
     closePlayerPopover();
     state.hudHiddenAt = Date.now(); document.body.classList.add('player-hud-hidden');
     requestAnimationFrame(() => syncViewportToNative());
@@ -3834,7 +3864,8 @@ function bindEvents() {
   $('btn-bar-fullscreen')?.addEventListener('click', () => {
     toggleFullscreenSafe();
   });
-  $('player-video-canvas')?.addEventListener('dblclick', () => {
+  $('player-video-canvas')?.addEventListener('dblclick', (e) => {
+    if (e.target && e.target.closest && e.target.closest('button, input, select, textarea, a, .music-lyric-line')) return;
     toggleFullscreenSafe();
   });
   $('btn-bar-speed')?.addEventListener('click', async () => {
@@ -6751,8 +6782,11 @@ function enterMusicVisualMode(req) {
   if (stage) stage.classList.remove('hidden');
   $('view-player')?.classList.add('music-audio-mode');
   $('view-player')?.classList.remove('hud-hidden', 'clean-hud');
+  clearPlayerHudTimer();
+  document.body.classList.remove('player-hud-hidden', 'player-clean-hud');
   document.body.style.cursor = '';
   document.documentElement.style.cursor = '';
+  syncDesktopFullscreenClass();
   if (typeof startDesktopMusicViz === 'function') startDesktopMusicViz(req);
   if (typeof refreshDesktopMusicControls === 'function') refreshDesktopMusicControls();
   if (typeof _syncMusicFavButtons === 'function') _syncMusicFavButtons();
@@ -7132,7 +7166,11 @@ function _renderDesktopMusicVizFrame(ts) {
     _desktopMusicViz.rafId = 0;
     return;
   }
-  const dt = _desktopMusicViz.lastTs ? Math.min(0.05, Math.max(0.001, (ts - _desktopMusicViz.lastTs) / 1000)) : 0.016;
+  if (_desktopMusicViz.lastTs && ts - _desktopMusicViz.lastTs < 22) {
+    _desktopMusicViz.rafId = requestAnimationFrame(_renderDesktopMusicVizFrame);
+    return;
+  }
+  const dt = _desktopMusicViz.lastTs ? Math.min(0.05, Math.max(0.001, (ts - _desktopMusicViz.lastTs) / 1000)) : 0.024;
   _desktopMusicViz.lastTs = ts;
   const discWrap = $('music-disc-wrap');
   const isPaused = Boolean(discWrap && discWrap.classList.contains('paused'));
@@ -7147,9 +7185,9 @@ function _renderDesktopMusicVizFrame(ts) {
   const ringCanvas = $('music-ring-canvas');
 
   if (bgCanvas) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cw = Math.max(1, Math.floor(bgCanvas.clientWidth * dpr));
-    const ch = Math.max(1, Math.floor(bgCanvas.clientHeight * dpr));
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+    const cw = Math.max(1, Math.min(1600, Math.floor(bgCanvas.clientWidth * dpr)));
+    const ch = Math.max(1, Math.min(900, Math.floor(bgCanvas.clientHeight * dpr)));
     if (bgCanvas.width !== cw || bgCanvas.height !== ch) {
       bgCanvas.width = cw;
       bgCanvas.height = ch;
@@ -7239,17 +7277,17 @@ function _renderDesktopMusicVizFrame(ts) {
   }
 
   if (ringCanvas) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rw = Math.floor(340 * dpr);
-    const rh = Math.floor(340 * dpr);
-    if (ringCanvas.width !== rw || ringCanvas.height !== rh) {
-      ringCanvas.width = rw;
-      ringCanvas.height = rh;
-    }
-    const rctx = ringCanvas.getContext('2d');
-    if (rctx) {
-      rctx.clearRect(0, 0, rw, rh);
-      if (style === 'ring') {
+    if (style === 'ring') {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const rw = Math.floor(380 * dpr);
+      const rh = Math.floor(380 * dpr);
+      if (ringCanvas.width !== rw || ringCanvas.height !== rh) {
+        ringCanvas.width = rw;
+        ringCanvas.height = rh;
+      }
+      const rctx = ringCanvas.getContext('2d');
+      if (rctx) {
+        rctx.clearRect(0, 0, rw, rh);
         const cx = rw / 2;
         const cy = rh / 2;
         const baseR = rw * 0.375;
@@ -7275,6 +7313,9 @@ function _renderDesktopMusicVizFrame(ts) {
           rctx.stroke();
         }
       }
+    } else if (ringCanvas.width !== 1 || ringCanvas.height !== 1) {
+      ringCanvas.width = 1;
+      ringCanvas.height = 1;
     }
   }
 

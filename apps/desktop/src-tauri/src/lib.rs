@@ -530,17 +530,69 @@ async fn player_set_viewport(
     Ok(())
 }
 
+#[cfg(windows)]
+fn ensure_windows_cursor_unlocked() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        ClipCursor, GetCursorInfo, LoadCursorW, SetCursor, ShowCursor, CURSORINFO, IDC_ARROW,
+    };
+    unsafe {
+        ClipCursor(std::ptr::null());
+        let mut ci: CURSORINFO = std::mem::zeroed();
+        ci.cbSize = std::mem::size_of::<CURSORINFO>() as u32;
+        if GetCursorInfo(&mut ci) != 0 && (ci.flags & 0x0000_0001) == 0 {
+            for _ in 0..8 {
+                if ShowCursor(1) >= 0 {
+                    break;
+                }
+            }
+        }
+        let arrow = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
+        if !arrow.is_null() {
+            SetCursor(arrow);
+        }
+    }
+}
+
 #[tauri::command]
 async fn window_toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
-    let is_fs = window.is_fullscreen().map_err(|e| e.to_string())?;
-    let next = !is_fs;
-    window.set_fullscreen(next).map_err(|e| e.to_string())?;
-    Ok(next)
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let res = (|| -> Result<bool, String> {
+            let is_fs = win.is_fullscreen().map_err(|e| e.to_string())?;
+            let next = !is_fs;
+            win.set_fullscreen(next).map_err(|e| e.to_string())?;
+            let _ = win.set_cursor_grab(false);
+            let _ = win.set_cursor_visible(true);
+            let _ = win.set_focus();
+            #[cfg(windows)]
+            ensure_windows_cursor_unlocked();
+            let _ = win.emit("desktop-fullscreen-changed", next);
+            Ok(next)
+        })();
+        let _ = tx.send(res);
+    });
+    rx.await.map_err(|e| e.to_string())?
 }
+
 #[tauri::command]
 async fn window_set_fullscreen(window: tauri::WebviewWindow, fullscreen: bool) -> Result<bool, String> {
-    window.set_fullscreen(fullscreen).map_err(|e| e.to_string())?;
-    Ok(fullscreen)
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let win = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let res = (|| -> Result<bool, String> {
+            win.set_fullscreen(fullscreen).map_err(|e| e.to_string())?;
+            let _ = win.set_cursor_grab(false);
+            let _ = win.set_cursor_visible(true);
+            let _ = win.set_focus();
+            #[cfg(windows)]
+            ensure_windows_cursor_unlocked();
+            let _ = win.emit("desktop-fullscreen-changed", fullscreen);
+            Ok(fullscreen)
+        })();
+        let _ = tx.send(res);
+    });
+    rx.await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
