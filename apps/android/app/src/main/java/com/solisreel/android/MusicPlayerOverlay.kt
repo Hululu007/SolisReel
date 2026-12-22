@@ -1919,13 +1919,38 @@ fun MusicPlayerScreen(
                         Text("停止并关闭", color = Color(0xFFFF8A80), fontSize = 13.sp)
                     }
                 }
+                val queueTotalPages = ((episodes.size + MUSIC_TRACK_PAGE_SIZE - 1) / MUSIC_TRACK_PAGE_SIZE).coerceAtLeast(1)
+                var queuePage by remember(showQueueSheet, episodes.size, state.currentIndex) {
+                    mutableIntStateOf((state.currentIndex / MUSIC_TRACK_PAGE_SIZE).coerceIn(0, queueTotalPages - 1))
+                }
+                val safeQueuePage = queuePage.coerceIn(0, queueTotalPages - 1)
+                val queueStart = safeQueuePage * MUSIC_TRACK_PAGE_SIZE
+                val queueEnd = minOf(episodes.size, queueStart + MUSIC_TRACK_PAGE_SIZE)
+                val queueSlice = if (queueStart < queueEnd) episodes.subList(queueStart, queueEnd) else emptyList()
+                val queueListState = rememberLazyListState()
+                val queueScope = rememberCoroutineScope()
+                if (queueTotalPages > 1) {
+                    MusicTrackPagerBar(
+                        totalCount = episodes.size,
+                        currentPage = safeQueuePage,
+                        mt = rememberMusicThemePalette(),
+                        isTv = isTvPlayer,
+                        onSelectPage = { p ->
+                            queuePage = p
+                            queueScope.launch { queueListState.scrollToItem(0) }
+                        }
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
                 LazyColumn(
+                    state = queueListState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(360.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    itemsIndexed(episodes) { idx, ep ->
+                    itemsIndexed(queueSlice) { localIdx, ep ->
+                        val idx = queueStart + localIdx
                         val selected = idx == state.currentIndex
                         Row(
                             modifier = Modifier
@@ -2253,6 +2278,109 @@ private fun parseMusicListFromAny(raw: Any?, sourceId: String): List<MusicTrackC
     return out
 }
 
+private const val MUSIC_TRACK_PAGE_SIZE = 100
+
+@Composable
+private fun MusicTrackPagerBar(
+    totalCount: Int,
+    currentPage: Int,
+    mt: MusicThemePalette,
+    isTv: Boolean = false,
+    firstFocusRequester: FocusRequester? = null,
+    onLeftEdge: (() -> Boolean)? = null,
+    onUp: (() -> Boolean)? = null,
+    onDown: (() -> Boolean)? = null,
+    onSelectPage: (Int) -> Unit
+) {
+    val totalPages = ((totalCount + MUSIC_TRACK_PAGE_SIZE - 1) / MUSIC_TRACK_PAGE_SIZE).coerceAtLeast(1)
+    if (totalPages <= 1) return
+    val safePage = currentPage.coerceIn(0, totalPages - 1)
+    val canPrev = safePage > 0
+    val canNext = safePage < totalPages - 1
+    val keyNavMod: (Boolean) -> Modifier = { isFirstEdge ->
+        if (!isTv) Modifier else Modifier.onPreviewKeyEvent { ev ->
+            if (ev.type == KeyEventType.KeyDown) {
+                when (ev.key) {
+                    Key.DirectionLeft -> if (isFirstEdge) (onLeftEdge?.invoke() ?: false) else false
+                    Key.DirectionUp -> onUp?.invoke() ?: false
+                    Key.DirectionDown -> onDown?.invoke() ?: false
+                    else -> false
+                }
+            } else false
+        }
+    }
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        item(key = "pager_prev") {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (canPrev) mt.surfaceSubtle else mt.surfaceSubtle.copy(alpha = 0.4f),
+                border = BorderStroke(0.75.dp, if (canPrev) mt.accent.copy(alpha = 0.35f) else Color(0x18FFFFFF)),
+                modifier = Modifier
+                    .then(keyNavMod(true))
+                    .musicTvFocusable(enabled = canPrev, cornerRadius = 999.dp) {
+                        if (canPrev) onSelectPage(safePage - 1)
+                    }
+            ) {
+                Text(
+                    text = "‹ 上一页",
+                    color = if (canPrev) mt.textPrimary else mt.textMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+        items(totalPages, key = { p -> "pager_p_$p" }) { p ->
+            val pStart = p * MUSIC_TRACK_PAGE_SIZE + 1
+            val pEnd = minOf(totalCount, (p + 1) * MUSIC_TRACK_PAGE_SIZE)
+            val active = p == safePage
+            val isLeftMostFocusable = !canPrev && p == 0
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (active) mt.accent else mt.surfaceSubtle,
+                modifier = Modifier
+                    .then(if (isTv && active && firstFocusRequester != null) Modifier.focusRequester(firstFocusRequester) else Modifier)
+                    .then(keyNavMod(isLeftMostFocusable))
+                    .musicTvFocusable(cornerRadius = 999.dp) {
+                        if (!active) onSelectPage(p)
+                    }
+            ) {
+                Text(
+                    text = "${p + 1} ($pStart-$pEnd)",
+                    color = if (active) mt.onAccent else mt.textPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+        item(key = "pager_next") {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (canNext) mt.surfaceSubtle else mt.surfaceSubtle.copy(alpha = 0.4f),
+                border = BorderStroke(0.75.dp, if (canNext) mt.accent.copy(alpha = 0.35f) else Color(0x18FFFFFF)),
+                modifier = Modifier
+                    .then(keyNavMod(false))
+                    .musicTvFocusable(enabled = canNext, cornerRadius = 999.dp) {
+                        if (canNext) onSelectPage(safePage + 1)
+                    }
+            ) {
+                Text(
+                    text = "下一页 ›",
+                    color = if (canNext) mt.textPrimary else mt.textMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun MusicHubScreen(
     onBack: () -> Unit,
@@ -2285,6 +2413,7 @@ fun MusicHubScreen(
     var inlineBoardPoster by remember { mutableStateOf("") }
     var inlineBoardRoutes by remember { mutableStateOf<List<VodRoute>>(emptyList()) }
     var inlineBoardRouteIdx by remember { mutableStateOf(0) }
+    var inlineBoardPage by remember { mutableIntStateOf(0) }
     var inlineBoardLoading by remember { mutableStateOf(false) }
     var isRightSearchList by remember { mutableStateOf(false) }
     var showSourceMenu by remember { mutableStateOf(false) }
@@ -2298,6 +2427,9 @@ fun MusicHubScreen(
     var detailPoster by remember { mutableStateOf("") }
     var detailRoutes by remember { mutableStateOf<List<VodRoute>>(emptyList()) }
     var detailRouteIdx by remember { mutableStateOf(0) }
+    var detailPage by remember { mutableIntStateOf(0) }
+    var favPage by remember { mutableIntStateOf(0) }
+    var playlistPage by remember { mutableIntStateOf(0) }
     var activeHubTab by remember { mutableStateOf(0) } // 0=发现, 1=搜索, 2=我的, 3=音源
     var mySubTab by remember { mutableStateOf(0) } // 0=我的收藏, 1=自建歌单
     var hubVizStyle by remember { mutableStateOf(loadVisualizerStyle(context)) }
@@ -2571,6 +2703,7 @@ fun MusicHubScreen(
         inlineBoardLoading = true
         inlineBoardRoutes = emptyList()
         inlineBoardRouteIdx = 0
+        inlineBoardPage = 0
         inlineBoardPoster = board.pic
         statusMsg = null
         val parsed = fetchTrackDetailRoutes(board)
@@ -2767,10 +2900,28 @@ fun MusicHubScreen(
         val frHubQuickFirst = remember { FocusRequester() }
         val frHubPlayAll = remember { FocusRequester() }
         val frHubQualityFirst = remember { FocusRequester() }
+        val frHubPagerTop = remember { FocusRequester() }
         val frHubSongFirst = remember { FocusRequester() }
         val frHubMiniBar = remember { FocusRequester() }
         val frHubBottomNav = remember { FocusRequester() }
         val rightListState = rememberLazyListState()
+        // 当连续播放跨过第 100 首进入第 2 页及以上时，自动将对应榜单/详情页码同步切换到当前曲目所在页
+        LaunchedEffect(musicPlayState.currentIndex, musicPlayState.session?.vodId, selectedBoardCard?.id, detailCard?.id) {
+            val sessVodId = musicPlayState.session?.vodId.orEmpty()
+            if (sessVodId.isNotBlank() && musicPlayState.currentIndex >= 0) {
+                val targetPage = musicPlayState.currentIndex / MUSIC_TRACK_PAGE_SIZE
+                if (selectedBoardCard?.id == sessVodId) {
+                    val curRouteSize = (inlineBoardRoutes.getOrNull(inlineBoardRouteIdx) ?: inlineBoardRoutes.firstOrNull())?.episodes?.size ?: 0
+                    val maxP = ((curRouteSize + MUSIC_TRACK_PAGE_SIZE - 1) / MUSIC_TRACK_PAGE_SIZE - 1).coerceAtLeast(0)
+                    inlineBoardPage = targetPage.coerceIn(0, maxP)
+                }
+                if (detailCard?.id == sessVodId) {
+                    val curDetSize = (detailRoutes.getOrNull(detailRouteIdx) ?: detailRoutes.firstOrNull())?.episodes?.size ?: 0
+                    val maxP = ((curDetSize + MUSIC_TRACK_PAGE_SIZE - 1) / MUSIC_TRACK_PAGE_SIZE - 1).coerceAtLeast(0)
+                    detailPage = targetPage.coerceIn(0, maxP)
+                }
+            }
+        }
         LaunchedEffect(isTvHubGlobal, isFullPlayerOpen, musicPlayState.active, detailCard) {
             if (isTvHubGlobal && !isFullPlayerOpen && musicPlayState.active && detailCard == null) {
                 for (waitMs in listOf(120L, 220L)) {
@@ -3339,12 +3490,33 @@ fun MusicHubScreen(
                             )
                         }
                     }
+                    val favTotalPages = ((libState.favorites.size + MUSIC_TRACK_PAGE_SIZE - 1) / MUSIC_TRACK_PAGE_SIZE).coerceAtLeast(1)
+                    val safeFavPage = favPage.coerceIn(0, favTotalPages - 1)
+                    val favStart = safeFavPage * MUSIC_TRACK_PAGE_SIZE
+                    val favEnd = minOf(libState.favorites.size, favStart + MUSIC_TRACK_PAGE_SIZE)
+                    val favSlice = if (favStart < favEnd) libState.favorites.subList(favStart, favEnd) else emptyList()
+                    val favListState = rememberLazyListState()
+                    if (favTotalPages > 1) {
+                        MusicTrackPagerBar(
+                            totalCount = libState.favorites.size,
+                            currentPage = safeFavPage,
+                            mt = mt,
+                            isTv = isTvHubGlobal,
+                            onSelectPage = { p ->
+                                favPage = p
+                                scope.launch { favListState.scrollToItem(0) }
+                            }
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
                     LazyColumn(
+                        state = favListState,
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(bottom = 84.dp)
                     ) {
-                        itemsIndexed(libState.favorites) { idx, track ->
+                        itemsIndexed(favSlice) { localIdx, track ->
+                            val idx = favStart + localIdx
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = mt.surfaceSubtle,
@@ -3367,7 +3539,7 @@ fun MusicHubScreen(
                                         color = mt.accent.copy(alpha = 0.65f),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.width(30.dp)
+                                        modifier = Modifier.width(36.dp)
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -3470,12 +3642,33 @@ fun MusicHubScreen(
                             Text("歌单暂无歌曲，去「发现」或播放页点击 + 添加吧", color = mt.textMuted, fontSize = 13.sp)
                         }
                     } else {
+                        val plTotalPages = ((activePl.tracks.size + MUSIC_TRACK_PAGE_SIZE - 1) / MUSIC_TRACK_PAGE_SIZE).coerceAtLeast(1)
+                        val safePlPage = playlistPage.coerceIn(0, plTotalPages - 1)
+                        val plStart = safePlPage * MUSIC_TRACK_PAGE_SIZE
+                        val plEnd = minOf(activePl.tracks.size, plStart + MUSIC_TRACK_PAGE_SIZE)
+                        val plSlice = if (plStart < plEnd) activePl.tracks.subList(plStart, plEnd) else emptyList()
+                        val plListState = rememberLazyListState()
+                        if (plTotalPages > 1) {
+                            MusicTrackPagerBar(
+                                totalCount = activePl.tracks.size,
+                                currentPage = safePlPage,
+                                mt = mt,
+                                isTv = isTvHubGlobal,
+                                onSelectPage = { p ->
+                                    playlistPage = p
+                                    scope.launch { plListState.scrollToItem(0) }
+                                }
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
                         LazyColumn(
+                            state = plListState,
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             contentPadding = PaddingValues(bottom = 84.dp)
                         ) {
-                            itemsIndexed(activePl.tracks) { idx, track ->
+                            itemsIndexed(plSlice) { localIdx, track ->
+                                val idx = plStart + localIdx
                                 val isFav = libState.favorites.any { it.url == track.url }
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -3499,7 +3692,7 @@ fun MusicHubScreen(
                                             color = mt.accent.copy(alpha = 0.65f),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.width(30.dp)
+                                            modifier = Modifier.width(36.dp)
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
@@ -3792,7 +3985,10 @@ fun MusicHubScreen(
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (active) mt.accent else mt.surfaceSubtle,
-                                modifier = Modifier.musicTvFocusable { detailRouteIdx = idx }
+                                modifier = Modifier.musicTvFocusable {
+                                    detailRouteIdx = idx
+                                    detailPage = 0
+                                }
                             ) {
                                 Text(
                                     text = "${route.name} (${route.episodes.size})",
@@ -3805,12 +4001,33 @@ fun MusicHubScreen(
                         }
                     }
                 }
+                val detTotalPages = ((activeRoute.episodes.size + MUSIC_TRACK_PAGE_SIZE - 1) / MUSIC_TRACK_PAGE_SIZE).coerceAtLeast(1)
+                val safeDetPage = detailPage.coerceIn(0, detTotalPages - 1)
+                val detStart = safeDetPage * MUSIC_TRACK_PAGE_SIZE
+                val detEnd = minOf(activeRoute.episodes.size, detStart + MUSIC_TRACK_PAGE_SIZE)
+                val detSlice = if (detStart < detEnd) activeRoute.episodes.subList(detStart, detEnd) else emptyList()
+                val detailListState = rememberLazyListState()
+                if (detTotalPages > 1) {
+                    MusicTrackPagerBar(
+                        totalCount = activeRoute.episodes.size,
+                        currentPage = safeDetPage,
+                        mt = mt,
+                        isTv = isTvHubGlobal,
+                        onSelectPage = { p ->
+                            detailPage = p
+                            scope.launch { detailListState.scrollToItem(0) }
+                        }
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
                 LazyColumn(
+                    state = detailListState,
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(bottom = 84.dp)
                 ) {
-                    itemsIndexed(activeRoute.episodes) { idx, ep ->
+                    itemsIndexed(detSlice) { localIdx, ep ->
+                        val idx = detStart + localIdx
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = mt.surfaceSubtle,
@@ -3829,7 +4046,7 @@ fun MusicHubScreen(
                                     color = mt.accent.copy(alpha = 0.65f),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.width(32.dp)
+                                    modifier = Modifier.width(38.dp)
                                 )
                                 Text(
                                     text = ep.name,
@@ -3880,6 +4097,21 @@ fun MusicHubScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                        }
+                    }
+                    if (detTotalPages > 1) {
+                        item(key = "detail_pager_bottom_${safeDetPage}") {
+                            Spacer(Modifier.height(4.dp))
+                            MusicTrackPagerBar(
+                                totalCount = activeRoute.episodes.size,
+                                currentPage = safeDetPage,
+                                mt = mt,
+                                isTv = isTvHubGlobal,
+                                onSelectPage = { p ->
+                                    detailPage = p
+                                    scope.launch { detailListState.scrollToItem(0) }
+                                }
+                            )
                         }
                     }
                 }
@@ -4437,6 +4669,27 @@ fun MusicHubScreen(
                                     }
                                 }
                             } else {
+                                val inlineTotal = activeInlineRoute.episodes.size
+                                val inlineTotalPages = ((inlineTotal + MUSIC_TRACK_PAGE_SIZE - 1) / MUSIC_TRACK_PAGE_SIZE).coerceAtLeast(1)
+                                val safeInlinePage = inlineBoardPage.coerceIn(0, inlineTotalPages - 1)
+                                val inlineStartIdx = safeInlinePage * MUSIC_TRACK_PAGE_SIZE
+                                val inlineEndIdx = minOf(inlineTotal, inlineStartIdx + MUSIC_TRACK_PAGE_SIZE)
+                                val inlinePageEpisodes = if (inlineStartIdx < inlineEndIdx) {
+                                    activeInlineRoute.episodes.subList(inlineStartIdx, inlineEndIdx)
+                                } else emptyList()
+                                val hasInlinePager = inlineTotalPages > 1
+                                val switchInlinePage: (Int, Boolean) -> Unit = { targetP, focusFirstSong ->
+                                    val clamped = targetP.coerceIn(0, inlineTotalPages - 1)
+                                    inlineBoardPage = clamped
+                                    scope.launch {
+                                        rightListState.scrollToItem(0)
+                                        if (isTvHubGlobal && focusFirstSong) {
+                                            kotlinx.coroutines.delay(70L)
+                                            runCatching { frHubSongFirst.requestFocus() }
+                                        }
+                                    }
+                                }
+
                                 item(key = "right_board_header_${boardCard.id}") {
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
@@ -4483,8 +4736,11 @@ fun MusicHubScreen(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
+                                                val pageDesc = if (hasInlinePager) {
+                                                    " · 第 ${safeInlinePage + 1}/${inlineTotalPages} 页 (${inlineStartIdx + 1}-${inlineEndIdx})"
+                                                } else ""
                                                 Text(
-                                                    text = "共 ${activeInlineRoute.episodes.size} 首${if (boardCard.remarks.isNotBlank()) " · ${boardCard.remarks}" else ""}",
+                                                    text = "共 $inlineTotal 首$pageDesc${if (boardCard.remarks.isNotBlank()) " · ${boardCard.remarks}" else ""}",
                                                     color = mt.textSecondary,
                                                     fontSize = 11.sp,
                                                     maxLines = 1,
@@ -4510,6 +4766,8 @@ fun MusicHubScreen(
                                                                         Key.DirectionDown -> {
                                                                             if (inlineBoardRoutes.size > 1) {
                                                                                 runCatching { frHubQualityFirst.requestFocus(); true }.getOrDefault(false)
+                                                                            } else if (hasInlinePager) {
+                                                                                runCatching { frHubPagerTop.requestFocus(); true }.getOrDefault(false)
                                                                             } else {
                                                                                 runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
                                                                             }
@@ -4520,7 +4778,7 @@ fun MusicHubScreen(
                                                             }
                                                         } else Modifier
                                                     )
-                                                    .musicTvFocusable(cornerRadius = 999.dp) { playFromInlineBoard(0) }
+                                                    .musicTvFocusable(cornerRadius = 999.dp) { playFromInlineBoard(inlineStartIdx) }
                                             ) {
                                                 Text(
                                                     text = "播放全部",
@@ -4560,7 +4818,11 @@ fun MusicHubScreen(
                                                                                 runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
                                                                             }
                                                                             Key.DirectionDown -> {
-                                                                                runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
+                                                                                if (hasInlinePager) {
+                                                                                    runCatching { frHubPagerTop.requestFocus(); true }.getOrDefault(false)
+                                                                                } else {
+                                                                                    runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
+                                                                                }
                                                                             }
                                                                             else -> false
                                                                         }
@@ -4568,7 +4830,10 @@ fun MusicHubScreen(
                                                                 }
                                                             } else Modifier
                                                         )
-                                                        .musicTvFocusable(cornerRadius = 999.dp) { inlineBoardRouteIdx = idx }
+                                                        .musicTvFocusable(cornerRadius = 999.dp) {
+                                                            inlineBoardRouteIdx = idx
+                                                            inlineBoardPage = 0
+                                                        }
                                                 ) {
                                                     Text(
                                                         text = "${r.name} (${r.episodes.size})",
@@ -4582,25 +4847,59 @@ fun MusicHubScreen(
                                         }
                                     }
                                 }
-                                itemsIndexed(activeInlineRoute.episodes) { idx, ep ->
+                                if (hasInlinePager) {
+                                    item(key = "right_board_pager_top_${boardCard.id}_${safeInlinePage}") {
+                                        MusicTrackPagerBar(
+                                            totalCount = inlineTotal,
+                                            currentPage = safeInlinePage,
+                                            mt = mt,
+                                            isTv = isTvHubGlobal,
+                                            firstFocusRequester = frHubPagerTop,
+                                            onLeftEdge = { runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false) },
+                                            onUp = {
+                                                if (inlineBoardRoutes.size > 1) {
+                                                    runCatching { frHubQualityFirst.requestFocus(); true }.getOrDefault(false)
+                                                } else {
+                                                    runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
+                                                }
+                                            },
+                                            onDown = { runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false) },
+                                            onSelectPage = { p -> switchInlinePage(p, true) }
+                                        )
+                                    }
+                                }
+                                itemsIndexed(
+                                    items = inlinePageEpisodes,
+                                    key = { localIdx, ep -> "song_${boardCard.id}_${inlineBoardRouteIdx}_${safeInlinePage}_${localIdx}_${ep.url.hashCode()}" }
+                                ) { localIdx, ep ->
+                                    val idx = inlineStartIdx + localIdx
+                                    val isLastOnPage = localIdx == inlinePageEpisodes.lastIndex
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
                                         color = mt.surfaceSubtle,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .then(if (isTvHubGlobal && idx == 0) Modifier.focusRequester(frHubSongFirst) else Modifier)
+                                            .then(if (isTvHubGlobal && localIdx == 0) Modifier.focusRequester(frHubSongFirst) else Modifier)
                                             .then(
                                                 if (isTvHubGlobal) {
                                                     Modifier.onPreviewKeyEvent { ev ->
                                                         if (ev.type == KeyEventType.KeyDown) {
                                                             when (ev.key) {
                                                                 Key.DirectionUp -> {
-                                                                    if (idx == 0) {
-                                                                        if (inlineBoardRoutes.size > 1) {
+                                                                    if (localIdx == 0) {
+                                                                        if (hasInlinePager) {
+                                                                            runCatching { frHubPagerTop.requestFocus(); true }.getOrDefault(false)
+                                                                        } else if (inlineBoardRoutes.size > 1) {
                                                                             runCatching { frHubQualityFirst.requestFocus(); true }.getOrDefault(false)
                                                                         } else {
                                                                             runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
                                                                         }
+                                                                    } else false
+                                                                }
+                                                                Key.DirectionDown -> {
+                                                                    if (isLastOnPage && safeInlinePage + 1 < inlineTotalPages) {
+                                                                        switchInlinePage(safeInlinePage + 1, true)
+                                                                        true
                                                                     } else false
                                                                 }
                                                                 Key.DirectionLeft -> {
@@ -4632,7 +4931,7 @@ fun MusicHubScreen(
                                                 color = if (idx < 3) mt.accent else mt.accent.copy(alpha = 0.58f),
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.width(26.dp)
+                                                modifier = Modifier.width(34.dp)
                                             )
                                             Text(
                                                 text = ep.name,
@@ -4679,6 +4978,18 @@ fun MusicHubScreen(
                                             }
                                             }
                                         }
+                                    }
+                                }
+                                if (hasInlinePager) {
+                                    item(key = "right_board_pager_bottom_${boardCard.id}_${safeInlinePage}") {
+                                        MusicTrackPagerBar(
+                                            totalCount = inlineTotal,
+                                            currentPage = safeInlinePage,
+                                            mt = mt,
+                                            isTv = isTvHubGlobal,
+                                            onLeftEdge = { runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false) },
+                                            onSelectPage = { p -> switchInlinePage(p, true) }
+                                        )
                                     }
                                 }
                             }
