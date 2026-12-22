@@ -417,10 +417,40 @@ val SOLIS_THEMES: List<SolisThemeSpec> = listOf(
             surfaceContainerHighest = Color(0xFF161822)
         )
     )
+    SolisThemeSpec(
+        id = "next_obsidian",
+        name = "极夜液态玻璃",
+        isDark = true,
+        previewColor = Color(0xFF38BDF8),
+        accentEnd = Color(0xFF818CF8),
+        scheme = darkColorScheme(
+            primary = Color(0xFF38BDF8),
+            onPrimary = Color(0xFF04131D),
+            primaryContainer = Color(0xFF0C2A42),
+            onPrimaryContainer = Color(0xFFBAE6FD),
+            secondary = Color(0xFF2DD4BF),
+            onSecondary = Color(0xFF042F2E),
+            secondaryContainer = Color(0xFF134E4A),
+            onSecondaryContainer = Color(0xFFCCFBF1),
+            tertiary = Color(0xFF818CF8),
+            onTertiary = Color(0xFF0F1035),
+            background = Color(0xFF060912),
+            onBackground = Color(0xFFF1F5F9),
+            surface = Color(0xFF0E1526),
+            onSurface = Color(0xFFF1F5F9),
+            surfaceVariant = Color(0xFF162038),
+            onSurfaceVariant = Color(0xFF94A3B8),
+            outline = Color(0xFF24324E),
+            outlineVariant = Color(0xFF1C2740),
+            surfaceContainer = Color(0xFF0F172A),
+            surfaceContainerHighest = Color(0xFF1E293B)
+        )
+    )
 )
 
 fun resolveSolisTheme(id: String): SolisThemeSpec {
     val normalized = when (id.trim().lowercase()) {
+        "next_obsidian", "next", "liquid" -> "next_obsidian"
         "frost", "light", "blue" -> "frost"
         "mint", "green" -> "mint"
         "linen" -> "linen"
@@ -842,6 +872,14 @@ fun SolisGlassCard(
     cornerRadius: Dp = 20.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    if (BuildConfig.IS_NEXT_UI) {
+        com.solisreel.android.next.NextGlassCard(
+            modifier = modifier,
+            cornerRadius = if (cornerRadius < 20.dp) 20.dp else cornerRadius,
+            content = content
+        )
+        return
+    }
     val shape = RoundedCornerShape(cornerRadius)
     Surface(
         modifier = modifier,

@@ -1,0 +1,90 @@
+name: Build Android Mobile Next APK (Independent UI)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/android/**'
+      - '.github/workflows/build-android-next.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-next:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Rust (arm64-v8a)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Setup Android NDK, SDK 35 & cargo-ndk
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.1.12297006"
+          echo "ANDROID_HOME=$SDK_ROOT" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> $GITHUB_ENV
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.1.12297006" >> $GITHUB_ENV
+          cargo install cargo-ndk --locked
+
+      - name: Build Rust JNI libraries (arm64-v8a, API 24)
+        run: |
+          cargo ndk -P 24 -t arm64-v8a -o apps/android/app/src/main/jniLibs build --release --manifest-path crates/solis-android-jni/Cargo.toml
+
+      - name: Download nodejs-mobile libnode.so (arm64-v8a)
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_TMP="$RUNNER_TEMP/nodejs-mobile"
+          mkdir -p "$NODE_TMP" apps/android/app/src/main/jniLibs/arm64-v8a
+          curl -fL --retry 4 --retry-delay 3 --connect-timeout 20 "https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-android.zip" -o "$NODE_TMP/nodejs-mobile.zip"
+          unzip -q "$NODE_TMP/nodejs-mobile.zip" -d "$NODE_TMP/unpacked"
+          LIBNODE_PATH="$(find "$NODE_TMP/unpacked" -path "*/arm64-v8a/libnode.so" | head -n 1)"
+          cp "$LIBNODE_PATH" "apps/android/app/src/main/jniLibs/arm64-v8a/libnode.so"
+          LIBCPP_PATH="$(find "$NODE_TMP/unpacked" -path "*/arm64-v8a/libc++_shared.so" | head -n 1 || true)"
+          if [ -n "$LIBCPP_PATH" ]; then
+            cp "$LIBCPP_PATH" "apps/android/app/src/main/jniLibs/arm64-v8a/libc++_shared.so"
+          fi
+
+      - name: Ensure persistent debug keystore
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.android"
+          base64 --decode apps/android/app/debug-keystore.b64 > apps/android/app/solis_debug.jks
+          cp apps/android/app/solis_debug.jks "$HOME/.android/debug.keystore"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Mobile Next Release APK (arm64-v8a)
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-mobile-next
+          gradle -p apps/android assembleMobileNextRelease -PsolisAbis=arm64-v8a --no-daemon
+          APK64="$(find apps/android/app/build/outputs/apk/mobileNext/release -name '*.apk' | head -n 1)"
+          cp "$APK64" dist-mobile-next/SolisReel-Mobile-Next-arm64-v8a.apk
+          ls -lh dist-mobile-next/
+
+      - name: Upload Mobile Next APK (arm64-v8a)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolisReel-Mobile-Next-arm64-v8a
+          path: dist-mobile-next/*arm64-v8a*.apk

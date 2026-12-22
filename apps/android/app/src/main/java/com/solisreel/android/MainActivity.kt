@@ -5,6 +5,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.BorderStroke
 import android.graphics.BitmapFactory
@@ -524,7 +525,8 @@ class MainActivity : AppCompatActivity() {
             var initialized by remember { mutableStateOf(false) }
             var initError by remember { mutableStateOf<String?>(null) }
 val mobilePrefs = remember { getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE) }
-var themeName by remember { mutableStateOf(mobilePrefs.getString("theme_name", "dark") ?: "dark") }
+val defaultThemeId = if (BuildConfig.IS_NEXT_UI) "next_obsidian" else "dark"
+var themeName by remember { mutableStateOf(mobilePrefs.getString("theme_name", defaultThemeId) ?: defaultThemeId) }
 var fontScale by remember { mutableFloatStateOf(mobilePrefs.getFloat("font_scale", 1.0f).coerceIn(0.85f, 1.4f)) }
 val defaultCols = if (TvMode.isCarFlavor) 5 else 3
             var posterColumns by remember { mutableIntStateOf(mobilePrefs.getInt("poster_columns", defaultCols).coerceIn(2, 6)) }
@@ -561,7 +563,7 @@ val defaultCols = if (TvMode.isCarFlavor) 5 else 3
                         SolisNative.call("get_settings") as? JSONObject
                     }.getOrNull()
                     if (settingsObj != null) {
-                        if (!mobilePrefs.contains("theme_name")) themeName = settingsObj.optString("theme", "dark").ifBlank { "dark" }
+                        if (!mobilePrefs.contains("theme_name") && !BuildConfig.IS_NEXT_UI) themeName = settingsObj.optString("theme", "dark").ifBlank { "dark" }
                         if (!mobilePrefs.contains("font_scale")) fontScale = settingsObj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.4f)
                         if (!mobilePrefs.contains("poster_columns") && !TvMode.isCarFlavor && !TvMode.isTvFlavor) posterColumns = settingsObj.optInt("posterColumns", defaultCols).coerceIn(2, 6)
                     }
@@ -799,7 +801,13 @@ quickPendingLocal = Pair(displayName, resolvedPath)
             containerColor = Color.Transparent,
             topBar = {
                 val isTvTop = remember { TvMode.isTv(context) }
-                if (!isTvTop) {
+                if (!isTvTop && BuildConfig.IS_NEXT_UI) {
+                    com.solisreel.android.next.NextTopGlassHeader(
+                        selectedTab = selectedTab,
+                        onOpenMusic = { showMusicHub = true },
+                        onOpenQuickSub = { showQuickSubDialog = true }
+                    )
+                } else if (!isTvTop) {
                 val infiniteTransition = rememberInfiniteTransition(label = "auroraTopBar")
                 val shimmerPhase by infiniteTransition.animateFloat(
                     initialValue = 0f,
@@ -959,7 +967,12 @@ quickPendingLocal = Pair(displayName, resolvedPath)
             },
             bottomBar = {
                 val isTvNav = remember { TvMode.isWideRailLayout(context) }
-                if (!isTvNav) Box(
+                if (!isTvNav && BuildConfig.IS_NEXT_UI) {
+                    com.solisreel.android.next.NextFloatingGlassDock(
+                        selectedTab = selectedTab,
+                        onSelectTab = { selectedTab = it }
+                    )
+                } else if (!isTvNav) Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
@@ -2711,6 +2724,28 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                 modifier = Modifier.fillMaxSize(),
                 state = gridState
             ) {
+                if (BuildConfig.IS_NEXT_UI && !isTvPosterWall && selectedTypeId == null && !inlineSearchActive && folderStack.isEmpty()) {
+                    val recentHistory = remember(vodItems.size) { PlayerPrefs.listWatchHistory(context).take(8) }
+                    if (recentHistory.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "next_continue_watching") {
+                            com.solisreel.android.next.NextContinueWatchingStrip(
+                                historyItems = recentHistory,
+                                onClickItem = { h ->
+                                    openVodFast(
+                                        VodItem(
+                                            id = h.vodId,
+                                            title = h.title,
+                                            poster = h.poster,
+                                            remarks = h.episodeName,
+                                            sourceKey = h.sourceKey,
+                                            sourceName = ""
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
                 if (showImmersiveHero) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "immersive_hero_banner") {
                         val heroItems = remember(vodItems) { vodItems.take(5) }
@@ -2948,6 +2983,59 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                     }
                 }
                 itemsIndexed(vodItems, key = { idx, item -> "${item.sourceKey}_${item.id}_$idx" }, contentType = { _, _ -> "vod_card" }) { idx, item ->
+                    if (BuildConfig.IS_NEXT_UI && !isTvPosterWall) {
+                        com.solisreel.android.next.NextModernPosterCard(
+                            item = item,
+                            onClick = {
+                                if (item.vodTag.equals("folder", ignoreCase = true)) {
+                                    val sid = item.sourceKey.ifBlank { selectedSourceKey }
+                                    val sname = sources.firstOrNull { it.key == sid }?.name ?: sid
+                                    val snapshot = HomeFolderSnapshot(
+                                        sourceKey = sid,
+                                        typeId = selectedTypeId,
+                                        title = item.title,
+                                        items = vodItems,
+                                        currentPage = currentPage,
+                                        hasMore = hasMore
+                                    )
+                                    folderStack = folderStack + snapshot
+                                    selectedTypeId = item.id
+                                    currentPage = 1
+                                    hasMore = true
+                                    categoryJob?.cancel()
+                                    scope.launch { gridState.scrollToItem(0) }
+                                    categoryJob = scope.launch {
+                                        loading = true
+                                        homeError = null
+                                        runCatching {
+                                            val res = withContext(Dispatchers.IO) {
+                                                SolisNative.call("cms_category", JSONObject().apply {
+                                                    put("source_id", sid)
+                                                    put("sourceKey", sid)
+                                                    put("type_id", item.id)
+                                                    put("typeId", item.id)
+                                                    put("page", 1)
+                                                })
+                                            }
+                                            val parsed = parseVodItems(res, sid, sname)
+                                            if (selectedTypeId == item.id && selectedSourceKey == sid) {
+                                                vodItems = parsed
+                                                hasMore = parsed.isNotEmpty()
+                                            }
+                                        }.onFailure { e ->
+                                            if (e !is kotlinx.coroutines.CancellationException && selectedTypeId == item.id) {
+                                                homeError = e.message
+                                            }
+                                        }
+                                        if (selectedTypeId == item.id) loading = false
+                                    }
+                                } else {
+                                    openVodFast(item)
+                                }
+                            }
+                        )
+                        return@itemsIndexed
+                    }
                     val cardFocused = isTvPosterWall && tvGridHasFocus && idx == tvSelectedIdx
                     val cardBounceScale by animateFloatAsState(
                         targetValue = if (cardFocused) 1.06f else 1f,
@@ -3935,6 +4023,42 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
     }
     LaunchedEffect(settingsTab) { if (settingsTab == 2) { val diskCookies = AndroidSpiderBridge.readDriveCookiesFromDisk(context); val merged = driveCookiesMap.toMutableMap(); var hasNew = false; diskCookies.forEach { (k, v) -> if (v.isNotBlank() && merged[k] != v) { merged[k] = v; hasNew = true } }; if (hasNew) { driveCookiesMap = merged; runCatching { SolisNative.call("save_settings", JSONObject().apply { put("drive_cookies", JSONObject().apply { merged.forEach { (k, v) -> put(k, v) } }) }) } } } }
     
+    var nextSettingsSection by rememberSaveable { mutableStateOf<Int?>(null) }
+    val nextTabTitles = listOf("外观与播放体验", "订阅与片源管理", "网盘账户中心", "数据备份与日志", "关于曜影 Next")
+    if (BuildConfig.IS_NEXT_UI && nextSettingsSection == null) {
+        val activeThemeSpec = remember(themeName) { resolveSolisTheme(themeName) }
+        val enginePref = remember { PlayerPrefs.getPlayerEngine(context) }
+        val engineLabel = when (enginePref) {
+            "exo" -> "EXO"
+            "mpv" -> "MPV"
+            else -> "智能切换"
+        }
+        val appVer = remember {
+            runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }.getOrDefault("0.1")
+        }
+        val loggedDrives = remember(driveCookiesMap) {
+            listOf("quark", "uc", "baidu", "aliyun").count { prov ->
+                isLoggedInForProvider(prov, driveCookiesMap[prov].orEmpty())
+            }
+        }
+        com.solisreel.android.next.NextSettingsOverview(
+            themeLabel = activeThemeSpec.name,
+            themePreviewColor = activeThemeSpec.previewColor,
+            engineLabel = engineLabel,
+            sourceCount = existingGroups.size,
+            driveLoggedCount = loggedDrives,
+            appVersion = appVer,
+            onSelectSection = { idx ->
+                settingsTab = idx
+                nextSettingsSection = idx
+            }
+        )
+        return
+    }
+    if (BuildConfig.IS_NEXT_UI && nextSettingsSection != null) {
+        BackHandler(enabled = true) { nextSettingsSection = null }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -3942,7 +4066,13 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-       Text("所有数据都只保存在这台设备上", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (BuildConfig.IS_NEXT_UI && nextSettingsSection != null) {
+            com.solisreel.android.next.NextSettingsSubHeader(
+                title = nextTabTitles.getOrElse(settingsTab) { "设置" },
+                onBack = { nextSettingsSection = null }
+            )
+        } else {
+        Text("所有数据都只保存在这台设备上", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val tabTitles = listOf("外观与播放", "订阅与源", "网盘账户", "数据与日志", "关于")
         Row(
             modifier = Modifier
@@ -3963,6 +4093,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             }
         }
         HorizontalDivider()
+        }
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -7102,6 +7233,59 @@ if (showDownloaderPickerDialog) {
 
             // 睡眠定时弹窗
             if (showSleepDialog) {
+                val sleepOptions = listOf(
+                    0 to "关闭定时",
+                    15 to "15 分钟后暂停",
+                    30 to "30 分钟后暂停",
+                    60 to "60 分钟后暂停",
+                    -1 to "播完本集后暂停"
+                )
+                if (BuildConfig.IS_NEXT_UI) {
+                    com.solisreel.android.next.NextPlayerGlassSheet(
+                        title = "睡眠定时",
+                        subtitle = "到点自动暂停播放并省电",
+                        onDismiss = { showSleepDialog = false }
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            sleepOptions.forEach { (mins, label) ->
+                                val active = sleepMinutes == mins
+                                val shape = RoundedCornerShape(14.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(shape)
+                                        .background(
+                                            if (active) com.solisreel.android.next.NextPalette.AccentCyan.copy(alpha = 0.24f)
+                                            else Color.White.copy(alpha = 0.08f)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (active) com.solisreel.android.next.NextPalette.AccentCyan else Color.White.copy(alpha = 0.14f),
+                                            shape
+                                        )
+                                        .clickable {
+                                            sleepMinutes = mins
+                                            showSleepDialog = false
+                                            Toast.makeText(context, "睡眠定时：$label", Toast.LENGTH_SHORT).show()
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (active) Color(0xFFBAE6FD) else Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                    if (active) {
+                                        Text("已选中", color = com.solisreel.android.next.NextPalette.AccentCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
                 AlertDialog(
                     onDismissRequest = { showSleepDialog = false },
                     title = { Text("睡眠定时") },
@@ -7131,6 +7315,7 @@ if (showDownloaderPickerDialog) {
                         TextButton(onClick = { showSleepDialog = false }) { Text("关闭") }
                     }
                 )
+                }
             }
 
             // 播放设置弹窗（还原图三 6 项：画面比例、音轨、弹幕设置、外部播放器、下载视频、无痕播放）
@@ -7286,9 +7471,15 @@ if (showDownloaderPickerDialog) {
             Surface(
                 modifier = (if (isLandscape || tvPlayerMode) Modifier.fillMaxWidth(0.88f) else Modifier.fillMaxWidth())
                     .pointerInput(Unit) { detectTapGestures(onTap = {}) },
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                shape = RoundedCornerShape(
+                    topStart = if (BuildConfig.IS_NEXT_UI) 28.dp else 20.dp,
+                    topEnd = if (BuildConfig.IS_NEXT_UI) 28.dp else 20.dp
+                ),
+                color = if (BuildConfig.IS_NEXT_UI) Color(0xFF0D1426).copy(alpha = 0.95f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                border = BorderStroke(
+                    1.dp,
+                    if (BuildConfig.IS_NEXT_UI) Color.White.copy(alpha = 0.24f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -8013,9 +8204,14 @@ private fun TvPlayerIconButton(
     var focusedMod by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val focusedInt by interactionSource.collectIsFocusedAsState()
+    val pressedInt by interactionSource.collectIsPressedAsState()
     val focused = enabled && (focusedMod || focusedInt)
     val bounceScale by animateFloatAsState(
-        targetValue = if (focused) 1.14f else 1f,
+        targetValue = when {
+            BuildConfig.IS_NEXT_UI && pressedInt -> 0.90f
+            focused -> 1.14f
+            else -> 1f
+        },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -8026,9 +8222,14 @@ private fun TvPlayerIconButton(
         shape = CircleShape,
         color = when {
             focused -> Color(0xFF00E5B0)
+            BuildConfig.IS_NEXT_UI -> Color(0xFF0B1120).copy(alpha = (bgAlpha + 0.22f).coerceAtMost(0.68f))
             else -> Color.Black.copy(alpha = bgAlpha)
         },
-        border = if (focused) BorderStroke(3.dp, Color.White) else null,
+        border = when {
+            focused -> BorderStroke(3.dp, Color.White)
+            BuildConfig.IS_NEXT_UI -> BorderStroke(1.dp, Color.White.copy(alpha = 0.26f))
+            else -> null
+        },
         modifier = modifier
             .size(buttonSize)
             .scale(bounceScale)
@@ -8065,14 +8266,20 @@ private fun BottomBarIcon(
     var dpadLongTriggered by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val focusedInt by interactionSource.collectIsFocusedAsState()
+    val pressedBar by interactionSource.collectIsPressedAsState()
     val focused = focusedMod || focusedInt
     val tint = when {
         focused -> Color(0xFF042219)
+        BuildConfig.IS_NEXT_UI && active -> Color(0xFF7DD3FC)
         active -> Color(0xFFF6C453)
         else -> Color.White
     }
     val barBounceScale by animateFloatAsState(
-        targetValue = if (focused) 1.10f else 1f,
+        targetValue = when {
+            BuildConfig.IS_NEXT_UI && pressedBar -> 0.92f
+            focused -> 1.10f
+            else -> 1f
+        },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -8080,9 +8287,19 @@ private fun BottomBarIcon(
         label = "tv_bottom_bar_bounce"
     )
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = if (focused) Color(0xFF00E5B0) else Color.Transparent,
-        border = if (focused) BorderStroke(3.dp, Color.White) else null,
+        shape = RoundedCornerShape(if (BuildConfig.IS_NEXT_UI) 14.dp else 10.dp),
+        color = when {
+            focused -> Color(0xFF00E5B0)
+            BuildConfig.IS_NEXT_UI && active -> Color(0xFF38BDF8).copy(alpha = 0.24f)
+            BuildConfig.IS_NEXT_UI -> Color.White.copy(alpha = 0.09f)
+            else -> Color.Transparent
+        },
+        border = when {
+            focused -> BorderStroke(3.dp, Color.White)
+            BuildConfig.IS_NEXT_UI && active -> BorderStroke(0.9.dp, Color(0xFF38BDF8).copy(alpha = 0.65f))
+            BuildConfig.IS_NEXT_UI -> BorderStroke(0.7.dp, Color.White.copy(alpha = 0.16f))
+            else -> null
+        },
         modifier = modifier
             .scale(barBounceScale)
             .clip(RoundedCornerShape(10.dp))

@@ -34,13 +34,23 @@ android {
             applicationId = "com.solisreel.android"
             buildConfigField("boolean", "IS_TV_FLAVOR", "false")
             buildConfigField("boolean", "IS_CAR_FLAVOR", "false")
+            buildConfigField("boolean", "IS_NEXT_UI", "false")
             resValue("string", "app_name", "SolisReel 曜影")
+        }
+        create("mobileNext") {
+            dimension = "device"
+            applicationId = "com.solisreel.android.next"
+            buildConfigField("boolean", "IS_TV_FLAVOR", "false")
+            buildConfigField("boolean", "IS_CAR_FLAVOR", "false")
+            buildConfigField("boolean", "IS_NEXT_UI", "true")
+            resValue("string", "app_name", "SolisReel 曜影 Next")
         }
         create("tv") {
             dimension = "device"
             applicationId = "com.solisreel.tv"
             buildConfigField("boolean", "IS_TV_FLAVOR", "true")
             buildConfigField("boolean", "IS_CAR_FLAVOR", "false")
+            buildConfigField("boolean", "IS_NEXT_UI", "false")
             resValue("string", "app_name", "SolisReel 曜影 TV")
         }
         create("car") {
@@ -48,6 +58,7 @@ android {
             applicationId = "com.solisreel.car"
             buildConfigField("boolean", "IS_TV_FLAVOR", "false")
             buildConfigField("boolean", "IS_CAR_FLAVOR", "true")
+            buildConfigField("boolean", "IS_NEXT_UI", "false")
             resValue("string", "app_name", "SolisReel 曜影 车机")
         }
     }
