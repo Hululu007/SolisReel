@@ -6840,6 +6840,8 @@ function exitMusicVisualMode() {
   const stage = $('music-visual-stage');
   if (stage) stage.classList.add('hidden');
   $('view-player')?.classList.remove('music-audio-mode');
+  const headerTitle = $('player-drawer')?.querySelector('.drawer-header > span');
+  if (headerTitle) headerTitle.textContent = '选集与换源';
   if (typeof stopDesktopMusicViz === 'function') stopDesktopMusicViz();
   if (wasActive && state.currentView === 'player') {
     syncViewportToNative();
@@ -8724,6 +8726,26 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
     $('btn-music-quality')?.addEventListener('click', (e) => {
       e.stopPropagation();
       toggleDesktopMusicQualityMenu(e.currentTarget);
+    });
+    $('btn-music-queue')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const ctx = state.playerContext;
+      const eps = Array.isArray(ctx?.episodeList) ? ctx.episodeList : [];
+      const curIdx = Math.max(0, Number(ctx?.req?.episode_index || 0));
+      const headerTitle = $('player-drawer')?.querySelector('.drawer-header > span');
+      if (headerTitle) {
+        headerTitle.textContent = eps.length > 0 ? `播放列表 (${eps.length})` : '播放列表';
+      }
+      if (typeof renderDrawerEpisodes === 'function') {
+        renderDrawerEpisodes(eps, curIdx);
+      }
+      toggleDrawer();
+      if (state.drawerOpen) {
+        requestAnimationFrame(() => {
+          const activeBtn = $('drawer-episode-list')?.querySelector('.ep-btn.active');
+          activeBtn?.scrollIntoView({ block: 'center', behavior: 'auto' });
+        });
+      }
     });
     _updateDesktopPlayModeBtn();
 
