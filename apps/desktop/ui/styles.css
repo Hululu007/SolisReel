@@ -5096,28 +5096,104 @@ html[data-motion="off"] .btn-gold::after { display: none; }
   display: none !important;
 }
 #view-player.music-audio-mode .player-drawer {
-  width: 380px !important;
-  max-width: 44vw !important;
-  background: rgba(14, 18, 28, 0.92) !important;
+  width: 400px !important;
+  max-width: 46vw !important;
+  background: rgba(14, 18, 28, 0.94) !important;
   backdrop-filter: blur(20px) !important;
   z-index: 30 !important;
+  color: #f8fafc !important;
 }
-#view-player.music-audio-mode .drawer-episodes {
+#view-player .player-drawer .drawer-header,
+#view-player .player-drawer .drawer-header span {
+  color: #f8fafc !important;
+  font-size: 16px !important;
+}
+#view-player .player-drawer .icon-btn-sm {
+  color: rgba(248, 250, 252, 0.82) !important;
+  font-size: 18px !important;
+}
+#view-player .player-drawer .drawer-label {
+  color: rgba(226, 232, 240, 0.85) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+#view-player .player-drawer .drawer-routes {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+  flex-shrink: 0 !important;
+}
+#view-player .player-drawer .drawer-route-pill {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  color: #f8fafc !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  padding: 7px 14px !important;
+  border-radius: 999px !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+}
+#view-player .player-drawer .drawer-route-pill:hover {
+  background: rgba(255, 255, 255, 0.20) !important;
+  border-color: rgba(56, 189, 248, 0.65) !important;
+  color: #ffffff !important;
+}
+#view-player .player-drawer .drawer-route-pill.active {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.35) !important;
+}
+#view-player.music-audio-mode .drawer-episodes-wrap {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
   display: flex !important;
   flex-direction: column !important;
-  gap: 6px !important;
+  gap: 10px !important;
+  overflow: hidden !important;
+}
+#view-player.music-audio-mode .drawer-episodes {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding: 2px 4px 12px 0 !important;
 }
 #view-player.music-audio-mode .drawer-episodes .ep-btn {
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
   width: 100% !important;
+  min-height: 44px !important;
+  height: auto !important;
+  border-radius: 12px !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: rgba(248, 250, 252, 0.92) !important;
   text-align: left !important;
   justify-content: flex-start !important;
-  padding: 10px 14px !important;
-  font-size: 13.5px !important;
-  line-height: 1.35 !important;
+  padding: 11px 16px !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  line-height: 1.4 !important;
   white-space: nowrap !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
   cursor: pointer !important;
+}
+#view-player.music-audio-mode .drawer-episodes .ep-btn:hover {
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(56, 189, 248, 0.50) !important;
+  color: #ffffff !important;
+}
+#view-player.music-audio-mode .drawer-episodes .ep-btn.active {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.36), rgba(99, 102, 241, 0.32)) !important;
+  border-color: rgba(56, 189, 248, 0.85) !important;
+  color: #ffffff !important;
+  font-weight: 700 !important;
 }
 #view-player.music-audio-mode .player-top-hud {
   background: transparent !important;
@@ -5173,10 +5249,16 @@ html[data-motion="off"] .btn-gold::after { display: none; }
   align-items: center !important;
   text-align: center !important;
 }
-#music-visual-stage .music-lyrics-scroll,
-#music-visual-stage .music-lyric-line {
+#music-visual-stage .music-lyrics-scroll {
+  width: 100% !important;
   text-align: center !important;
-  justify-content: center !important;
+  justify-content: flex-start !important;
+  align-items: center !important;
+}
+#music-visual-stage .music-lyric-line {
+  width: 100% !important;
+  flex-shrink: 0 !important;
+  text-align: center !important;
 }
 #music-visual-stage .music-ring-canvas {
   width: 136% !important;

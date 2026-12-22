@@ -6751,6 +6751,7 @@ function renderMusicLyrics(lyrics, emptyMsg = '纯音乐 / 暂无匹配歌词，
   state.musicLyrics = Array.isArray(lyrics) ? lyrics : [];
   state.musicActiveLyricIdx = -1;
   box.innerHTML = '';
+  box.scrollTop = 0;
   if (!state.musicLyrics.length) {
     const ph = document.createElement('div');
     ph.className = 'music-lyric-placeholder';
@@ -6910,7 +6911,13 @@ function updateMusicVisualFromTelemetry(t) {
         const cur = box.querySelector(`.music-lyric-line[data-idx="${activeIdx}"]`);
         if (cur) {
           cur.classList.add('active');
-          cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const boxRect = box.getBoundingClientRect();
+          const curRect = cur.getBoundingClientRect();
+          const targetTop = Math.max(
+            0,
+            box.scrollTop + (curRect.top - boxRect.top) - (box.clientHeight - cur.offsetHeight) / 2
+          );
+          box.scrollTo({ top: targetTop, behavior: 'smooth' });
         }
       }
     }
