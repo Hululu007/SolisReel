@@ -4302,14 +4302,27 @@ fun MusicHubScreen(
                             modifier = Modifier.background(mt.surfaceElevated)
                         ) {
                             musicSources.forEach { src ->
+                                val isCurSrc = src.id == selectedSourceId
                                 DropdownMenuItem(
-                                    modifier = Modifier.musicTvFocusRing(cornerRadius = 8.dp, focusedScale = 1.03f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                                    modifier = Modifier.musicTvFocusRing(cornerRadius = 999.dp, focusedScale = 1.03f),
                                     text = {
-                                        Text(
-                                            text = src.name,
-                                            color = if (src.id == selectedSourceId) mt.accent else mt.textPrimary,
-                                            fontWeight = if (src.id == selectedSourceId) FontWeight.SemiBold else FontWeight.Normal
-                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (isCurSrc) mt.accent else mt.surfaceSubtle,
+                                            border = if (isCurSrc) null else BorderStroke(0.8.dp, mt.borderSubtle),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = src.name,
+                                                color = if (isCurSrc) Color(0xFF0A0A0C) else mt.textPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (isCurSrc) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                            )
+                                        }
                                     },
                                     onClick = {
                                         showSourceMenu = false
@@ -4378,14 +4391,27 @@ fun MusicHubScreen(
                             modifier = Modifier.background(mt.surfaceElevated)
                         ) {
                             lineOptions.forEach { (lid, lname) ->
+                                val isCurLine = lid == selectedLineId
                                 DropdownMenuItem(
-                                    modifier = Modifier.musicTvFocusRing(cornerRadius = 8.dp, focusedScale = 1.03f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                                    modifier = Modifier.musicTvFocusRing(cornerRadius = 999.dp, focusedScale = 1.03f),
                                     text = {
-                                        Text(
-                                            text = lname,
-                                            color = if (lid == selectedLineId) mt.accent else mt.textPrimary,
-                                            fontWeight = if (lid == selectedLineId) FontWeight.SemiBold else FontWeight.Normal
-                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (isCurLine) mt.accent else mt.surfaceSubtle,
+                                            border = if (isCurLine) null else BorderStroke(0.8.dp, mt.borderSubtle),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = lname,
+                                                color = if (isCurLine) Color(0xFF0A0A0C) else mt.textPrimary,
+                                                fontSize = 13.sp,
+                                                fontWeight = if (isCurLine) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                            )
+                                        }
                                     },
                                     onClick = {
                                         showLineMenu = false

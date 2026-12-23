@@ -2227,11 +2227,11 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
 
                                 Spacer(modifier = Modifier.height(8.dp))
 
-                                // 4. 订阅分组选择器（点击原地展开 2 列网格，不再费力横滑）
+                                // 4. 订阅分组选择器（胶囊模式，点击原地展开 2 列胶囊网格）
                                 val realGroupCount = (groups.size - 1).coerceAtLeast(0)
                                 Surface(
                                     onClick = { groupPanelExpanded = !groupPanelExpanded },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                     color = if (groupPanelExpanded) {
                                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                                     } else {
@@ -2308,27 +2308,30 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                         selectedGroup = g
                                                         groupPanelExpanded = false
                                                     },
-                                                    shape = RoundedCornerShape(9.dp),
+                                                    shape = RoundedCornerShape(999.dp),
                                                     color = if (isCurGroup) {
-                                                        MaterialTheme.colorScheme.primaryContainer
+                                                        MaterialTheme.colorScheme.primary
                                                     } else {
-                                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
                                                     },
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    border = if (isCurGroup) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(38.dp)
                                                 ) {
                                                     Row(
                                                         modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(horizontal = 9.dp, vertical = 7.dp),
+                                                            .fillMaxSize()
+                                                            .padding(horizontal = 12.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.SpaceBetween
                                                     ) {
                                                         Text(
                                                             text = g,
                                                             style = MaterialTheme.typography.labelMedium,
-                                                            fontWeight = if (isCurGroup) FontWeight.Bold else FontWeight.Normal,
+                                                            fontWeight = if (isCurGroup) FontWeight.Bold else FontWeight.Medium,
                                                             color = if (isCurGroup) {
-                                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                                                MaterialTheme.colorScheme.onPrimary
                                                             } else {
                                                                 MaterialTheme.colorScheme.onSurface
                                                             },
@@ -2340,8 +2343,9 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                         Text(
                                                             text = "$cnt",
                                                             style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = if (isCurGroup) FontWeight.SemiBold else FontWeight.Normal,
                                                             color = if (isCurGroup) {
-                                                                MaterialTheme.colorScheme.primary
+                                                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
                                                             } else {
                                                                 MaterialTheme.colorScheme.onSurfaceVariant
                                                             }
@@ -2441,14 +2445,28 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                         )
                                     }
                                 } else {
-                                    LazyColumn(
+                                    val routeGridCols = if (TvMode.isTv(context)) 3 else 2
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(routeGridCols),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        contentPadding = PaddingValues(vertical = 2.dp)
                                     ) {
-                                        items(filteredSources, key = { it.key }) { src ->
+                                        items(filteredSources.size, key = { idx -> filteredSources[idx].key }) { rIdx ->
+                                            val src = filteredSources[rIdx]
                                             val isSelected = src.key == selectedSourceKey
+                                            val shortType = when (src.type) {
+                                                "spider_jar" -> "JAR"
+                                                "spider_js" -> "JS"
+                                                "spider_py" -> "PY"
+                                                "tvbox_t4" -> "T4"
+                                                "maccms_v10" -> "直连"
+                                                "maccms_xml" -> "XML"
+                                                else -> ""
+                                            }
                                             Surface(
                                                 onClick = {
                                                     homeJob?.cancel(); categoryJob?.cancel(); homeRecommendedItems = emptyList(); selectedTypeId = null; currentPage = 1; hasMore = true; scope.launch { gridState.scrollToItem(0) }
@@ -2456,53 +2474,56 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                     PlayerPrefs.setLastSourceKey(context, src.key); if (selectedSourceKey == src.key) loadHome(src.key, forceRefresh = true) else selectedSourceKey = src.key
                                                     showSourcePicker = false
                                                 },
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = RoundedCornerShape(999.dp),
                                                 color = if (isSelected) {
-                                                    MaterialTheme.colorScheme.primaryContainer
+                                                    MaterialTheme.colorScheme.primary
                                                 } else {
-                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
                                                 },
-                                                modifier = Modifier.fillMaxWidth()
+                                                border = if (isSelected) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(42.dp)
                                             ) {
                                                 Row(
                                                     modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        .fillMaxSize()
+                                                        .padding(horizontal = 12.dp),
                                                     horizontalArrangement = Arrangement.SpaceBetween,
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = src.name,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                            color = if (isSelected) {
-                                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                                            } else {
-                                                                MaterialTheme.colorScheme.onSurface
-                                                            }
-                                                        )
-                                                        if (selectedGroup == "全部" && src.group.isNotBlank()) {
-                                                            Text(
-                                                                text = src.group,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
-                                                            )
-                                                        }
-                                                    }
-                                                    if (src.type.isNotBlank()) {
-                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = src.name,
+                                                        fontSize = 13.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (isSelected) {
+                                                            MaterialTheme.colorScheme.onPrimary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    if (shortType.isNotBlank()) {
+                                                        Spacer(modifier = Modifier.width(6.dp))
                                                         Surface(
-                                                            shape = MaterialTheme.shapes.extraSmall,
-                                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                                            shape = RoundedCornerShape(999.dp),
+                                                            color = if (isSelected) {
+                                                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.20f)
+                                                            } else {
+                                                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f)
+                                                            }
                                                         ) {
                                                             Text(
-                                                                text = when (src.type) { "spider_jar" -> "JAR 蜘蛛"; "spider_js" -> "JS 蜘蛛"; "spider_py" -> "PY 蜘蛛"; "tvbox_t4" -> "T4 远程"; "maccms_v10" -> "官采直连"; "maccms_xml" -> "XML 直连"; else -> src.type },
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                                text = shortType,
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = if (isSelected) {
+                                                                    MaterialTheme.colorScheme.onPrimary
+                                                                } else {
+                                                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                                                },
                                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                             )
                                                         }
@@ -3412,6 +3433,7 @@ fun LiveScreen(
                     rowItems.forEach { (src, displayName) ->
                         FilterChip(
                             modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(999.dp),
                             selected = src.key == selectedLiveKey,
                             onClick = {
                                 selectedLiveKey = src.key
@@ -3482,6 +3504,7 @@ fun LiveScreen(
                     rowItems.forEach { (grpKey, grpLabel) ->
                         FilterChip(
                             modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(999.dp),
                             selected = selectedChannelGroup == grpKey,
                             onClick = { selectedChannelGroup = grpKey },
                             label = { Text(grpLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
