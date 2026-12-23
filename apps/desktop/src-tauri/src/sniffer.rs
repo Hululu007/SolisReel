@@ -439,14 +439,13 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
     try {
       var videos = Array.prototype.slice.call(document.querySelectorAll('video'));
       var best = null;
-      var bestArea = 0;
+      var bestScore = -1;
       for (var i = 0; i < videos.length; i++) {
         var v = videos[i];
         var r = v.getBoundingClientRect();
         var area = (r.width || 0) * (r.height || 0);
-        if (v.readyState >= 1 || area > bestArea) {
-          if (area >= bestArea) { bestArea = area; best = v; }
-        }
+        var score = (v.readyState >= 1 ? 10000000 : 0) + (v.videoWidth > 0 ? 5000000 : 0) + area;
+        if (score > bestScore) { bestScore = score; best = v; }
       }
       if (!best) return;
       best.removeAttribute('controls');
@@ -459,7 +458,7 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
       if (!document.getElementById('__solis_live_fs_style')) {
         var st = document.createElement('style');
         st.id = '__solis_live_fs_style';
-        st.textContent = 'html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;} .__solis_live_target{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;background:#000!important;z-index:2147483647!important;pointer-events:none!important;} video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0!important;}';
+        st.textContent = 'html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;} body>*:not([data-solis-keep="1"]){display:none!important;visibility:hidden!important;} [data-solis-keep="1"]>*:not([data-solis-keep="1"]):not(.__solis_live_target){display:none!important;visibility:hidden!important;} [data-solis-keep="1"]{position:fixed!important;inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;transform:none!important;contain:none!important;clip-path:none!important;filter:none!important;backdrop-filter:none!important;will-change:auto!important;overflow:hidden!important;background:#000!important;} .__solis_live_target{position:fixed!important;inset:0!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;background:#000!important;z-index:2147483647!important;pointer-events:none!important;} video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0!important;}';
         (document.head || document.documentElement).appendChild(st);
       }
       if (!best.classList.contains('__solis_live_target')) {
@@ -467,15 +466,14 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
       }
       var el = best.parentElement;
       while (el && el !== document.body && el !== document.documentElement) {
-        el.style.setProperty('overflow', 'visible', 'important');
-        el.style.setProperty('transform', 'none', 'important');
-        el.style.setProperty('filter', 'none', 'important');
-        el.style.setProperty('z-index', '2147483646', 'important');
+        if (el.getAttribute('data-solis-keep') !== '1') {
+          el.setAttribute('data-solis-keep', '1');
+        }
         el = el.parentElement;
       }
     } catch (e) {}
   }
-  setInterval(maximizeVideo, 800);
+  setInterval(maximizeVideo, 600);
   window.addEventListener('DOMContentLoaded', maximizeVideo);
   window.addEventListener('load', maximizeVideo);
 })();
@@ -486,8 +484,9 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
         .skip_taskbar(true)
         .shadow(false)
         .resizable(false)
+        .focused(false)
         .visible(true)
-        .initialization_script(fullscreen_video_script)
+        .initialization_script_for_all_frames(fullscreen_video_script)
         .build()
         .map_err(|e| anyhow!("无法创建网页直播播放视图: {e}"))?;
     let _ = win.set_ignore_cursor_events(true);
@@ -501,6 +500,9 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
             let h = (sz.height as i32 - top_pad - bot_pad).max(200);
             sync_live_webview_viewport(app, 0, top_pad, sz.width as i32, h, true);
         }
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.set_focus();
     }
     Ok(())
 }
