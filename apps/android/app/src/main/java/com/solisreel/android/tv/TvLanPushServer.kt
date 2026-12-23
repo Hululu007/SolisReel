@@ -432,7 +432,7 @@ fun TvQrPushDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, modifier = Modifier.tvFocusHighlight()) {
                 Text("完成关闭")
             }
         }

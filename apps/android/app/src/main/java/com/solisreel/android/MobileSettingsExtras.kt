@@ -1,6 +1,7 @@
 package com.solisreel.android
 
 import android.widget.Toast
+import com.solisreel.android.tv.tvFocusHighlight
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -104,13 +105,14 @@ fun FavoritesListSection(onQuickSearch: (String) -> Unit) {
                                 overflow = TextOverflow.Ellipsis
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { onQuickSearch(fav.title) }) {
+                                OutlinedButton(onClick = { onQuickSearch(fav.title) }, modifier = Modifier.tvFocusHighlight()) {
                                     Text("搜片")
                                 }
                                 TextButton(onClick = {
                                     PlayerPrefs.toggleFavorite(context, fav)
                                     favorites = PlayerPrefs.listFavorites(context)
-                                }) {
+                                },
+                                    modifier = Modifier.tvFocusHighlight()) {
                                     Text("移除")
                                 }
                             }
@@ -384,7 +386,8 @@ fun MobilePlayerSettingsCard() {
                 Button(onClick = {
                     PlayerPrefs.setDanmakuApiUrl(context, danmakuApiUrl)
                     Toast.makeText(context, "弹幕 API 已保存", Toast.LENGTH_SHORT).show()
-                }) {
+                },
+                    modifier = Modifier.tvFocusHighlight()) {
                     Text("保存")
                 }
             }
@@ -434,7 +437,8 @@ fun MobileCacheManagementCard() {
                     PlayerPrefs.clearAppCache(context)
                     cacheSize = PlayerPrefs.computeCacheSizeMb(context)
                     Toast.makeText(context, "缓存已清理", Toast.LENGTH_SHORT).show()
-                }) {
+                },
+                    modifier = Modifier.tvFocusHighlight()) {
                     Text("一键清理缓存")
                 }
             }

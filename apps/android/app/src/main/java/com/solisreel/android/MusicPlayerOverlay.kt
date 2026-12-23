@@ -2,6 +2,7 @@
 package com.solisreel.android
 
 import androidx.activity.compose.BackHandler
+import com.solisreel.android.tv.tvFocusHighlight
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -625,7 +626,8 @@ private fun AddToPlaylistDialog(
                             containerColor = Color(0xFFF3B848),
                             contentColor = Color(0xFF1A140E)
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.tvFocusHighlight()
                     ) {
                         Text("新建", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -693,7 +695,7 @@ private fun AddToPlaylistDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, modifier = Modifier.tvFocusHighlight()) {
                 Text("关闭", color = Color(0xCCFFFFFF))
             }
         }
@@ -1661,7 +1663,7 @@ fun MusicPlayerScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    TextButton(onClick = { MusicPlaybackManager.retryCurrent() }) {
+                    TextButton(onClick = { MusicPlaybackManager.retryCurrent() }, modifier = Modifier.tvFocusHighlight()) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "重试",
@@ -1996,7 +1998,8 @@ fun MusicPlayerScreen(
                         showQueueSheet = false
                         MusicPlaybackManager.stopAndDismiss()
                         onMinimize()
-                    }) {
+                    },
+                        modifier = Modifier.tvFocusHighlight()) {
                         Text("停止并关闭", color = Color(0xFFFF8A80), fontSize = 13.sp)
                     }
                 }
@@ -2076,7 +2079,7 @@ fun MusicPlayerScreen(
                                     val favNow = MusicLibraryStore.toggleFavorite(context, qTrack)
                                     Toast.makeText(context, if (favNow) "已收藏歌曲" else "已取消收藏", Toast.LENGTH_SHORT).show()
                                 },
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(30.dp).tvFocusHighlight()
                             ) {
                                 Icon(
                                     imageVector = if (qFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -3656,7 +3659,7 @@ fun MusicHubScreen(
                                             MusicLibraryStore.toggleFavorite(context, track)
                                             Toast.makeText(context, "已取消收藏", Toast.LENGTH_SHORT).show()
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(32.dp).tvFocusHighlight()
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Favorite,
@@ -3682,7 +3685,8 @@ fun MusicHubScreen(
                     ) {
                         TextButton(
                             onClick = { selectedPlaylistId = null },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.tvFocusHighlight()
                         ) {
                             Text("‹ 全部歌单", color = mt.accent, fontSize = 12.sp)
                         }
@@ -3809,7 +3813,7 @@ fun MusicHubScreen(
                                                 MusicLibraryStore.removeTrackFromPlaylist(context, activePl.id, track.url)
                                                 Toast.makeText(context, "已从歌单移除", Toast.LENGTH_SHORT).show()
                                             },
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(32.dp).tvFocusHighlight()
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Delete,
@@ -3940,7 +3944,7 @@ fun MusicHubScreen(
                                                     MusicPlaybackManager.startSession(context, session, forceAudio = true)
                                                     onStartMusicSession(session)
                                                 },
-                                                modifier = Modifier.size(34.dp)
+                                                modifier = Modifier.size(34.dp).tvFocusHighlight()
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.PlayArrow,
@@ -3955,7 +3959,7 @@ fun MusicHubScreen(
                                                 MusicLibraryStore.deletePlaylist(context, pl.id)
                                                 Toast.makeText(context, "已删除歌单「${pl.name}」", Toast.LENGTH_SHORT).show()
                                             },
-                                            modifier = Modifier.size(34.dp)
+                                            modifier = Modifier.size(34.dp).tvFocusHighlight()
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Delete,
@@ -4151,7 +4155,7 @@ fun MusicHubScreen(
                                         val nowFav = MusicLibraryStore.toggleFavorite(context, rowTrack)
                                         Toast.makeText(context, if (nowFav) "已收藏歌曲" else "已取消收藏", Toast.LENGTH_SHORT).show()
                                     },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(32.dp).tvFocusHighlight()
                                 ) {
                                     Icon(
                                         imageVector = if (rowFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -5063,7 +5067,7 @@ fun MusicHubScreen(
                                                     val nowFav = MusicLibraryStore.toggleFavorite(context, rowTrack)
                                                     Toast.makeText(context, if (nowFav) "已收藏歌曲" else "已取消收藏", Toast.LENGTH_SHORT).show()
                                                 },
-                                                modifier = Modifier.size(28.dp)
+                                                modifier = Modifier.size(28.dp).tvFocusHighlight()
                                             ) {
                                                 Icon(
                                                     imageVector = if (rowFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -5404,13 +5408,14 @@ fun MusicHubScreen(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = mt.accent,
                             contentColor = mt.onAccent
-                        )
+                        ),
+                        modifier = Modifier.tvFocusHighlight()
                     ) {
                         Text("创建", fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showNewPlaylistDialog = false }) {
+                    TextButton(onClick = { showNewPlaylistDialog = false }, modifier = Modifier.tvFocusHighlight()) {
                         Text("取消", color = mt.textPrimary)
                     }
                 }

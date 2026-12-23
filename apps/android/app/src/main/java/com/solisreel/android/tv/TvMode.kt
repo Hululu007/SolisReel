@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -210,6 +211,75 @@ private class TvGlobalFocusIndicationNode(
                 cornerRadius = cr
             )
         }
+    }
+}
+
+/**
+ * 为任意 Material3 Button / OutlinedButton / TextButton / FilterChip / IconButton /
+ * DropdownMenuItem / Surface(onClick) 在 TV 端叠加高对比度青绿光晕 + 3dp 纯白圆角焦点框 + 弹跳缩放。
+ * 不增加额外焦点节点，drawWithContent 绘制在组件背景与文字之上，保证在深色弹窗和任意主题下都清晰可见。
+ */
+fun Modifier.tvFocusHighlight(
+    cornerRadius: Dp = 999.dp,
+    focusedScale: Float = 1.05f
+): Modifier = composed {
+    val context = LocalContext.current
+    val isTv = remember(context) { TvMode.isTv(context) }
+    if (!isTv) {
+        this
+    } else {
+        var focused by remember { mutableStateOf(false) }
+        val scale by animateFloatAsState(
+            targetValue = if (focused) focusedScale else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "tvHighlightScale"
+        )
+        this
+            .scale(scale)
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+            .drawWithContent {
+                drawContent()
+                if (focused) {
+                    val w = size.width
+                    val h = size.height
+                    if (w > 0f && h > 0f) {
+                        val inset = 1.5.dp.toPx()
+                        val rw = (w - inset * 2f).coerceAtLeast(1f)
+                        val rh = (h - inset * 2f).coerceAtLeast(1f)
+                        val r = if (cornerRadius >= 900.dp) {
+                            (rh / 2f).coerceAtMost(24.dp.toPx())
+                        } else {
+                            cornerRadius.toPx().coerceAtMost(rh / 2f)
+                        }
+                        val cr = CornerRadius(r, r)
+                        val tl = Offset(inset, inset)
+                        val sz = Size(rw, rh)
+                        drawRoundRect(
+                            color = Color(0x3000E5B0),
+                            topLeft = tl,
+                            size = sz,
+                            cornerRadius = cr
+                        )
+                        drawRoundRect(
+                            color = Color(0xBB00E5B0),
+                            topLeft = tl,
+                            size = sz,
+                            cornerRadius = cr,
+                            style = Stroke(width = 5.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = Color.White,
+                            topLeft = tl,
+                            size = sz,
+                            cornerRadius = cr,
+                            style = Stroke(width = 3.dp.toPx())
+                        )
+                    }
+                }
+            }
     }
 }
 

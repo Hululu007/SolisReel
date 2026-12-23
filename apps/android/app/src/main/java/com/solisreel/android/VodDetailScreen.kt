@@ -1,6 +1,7 @@
 package com.solisreel.android
 
 import androidx.compose.animation.core.Spring
+import com.solisreel.android.tv.tvFocusHighlight
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -309,7 +310,7 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
                         modifier = Modifier.size(40.dp)
                     ) {
-                        IconButton(onClick = onBack) {
+                        IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight()) {
                             Icon(
                                 imageVector = Icons.Filled.ArrowBack,
                                 contentDescription = "返回",
@@ -345,7 +346,8 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                                         savedAt = System.currentTimeMillis()
                                     )
                                 )
-                            }
+                            },
+                            modifier = Modifier.tvFocusHighlight()
                         ) {
                             Icon(
                                 imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
@@ -492,7 +494,7 @@ val displayCast: List<CastAvatar> = remember(scrapedMeta, castMembers) {
                     Button(
                         onClick = {},
                         enabled = false,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().tvFocusHighlight(),
                         shape = RoundedCornerShape(25.dp)
                     ) {
                         Text("正在加载线路...")

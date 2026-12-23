@@ -1,6 +1,7 @@
 package com.solisreel.android
 
 import android.content.Context
+import com.solisreel.android.tv.tvFocusHighlight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -302,7 +303,8 @@ fun LocalImportModeDialog(
                             FilterChip(
                                 selected = selectedExistingGroup == group,
                                 onClick = { selectedExistingGroup = group },
-                                label = { Text(group) }
+                                label = { Text(group) },
+                                modifier = Modifier.tvFocusHighlight()
                             )
                         }
                     }
@@ -335,13 +337,14 @@ fun LocalImportModeDialog(
             val targetGroup = if (createNewMode) newGroupName.trim() else selectedExistingGroup.trim()
             TextButton(
                 onClick = { onConfirm(targetGroup) },
-                enabled = targetGroup.isNotEmpty()
+                enabled = targetGroup.isNotEmpty(),
+                modifier = Modifier.tvFocusHighlight()
             ) {
                 Text("确认导入")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, modifier = Modifier.tvFocusHighlight()) {
                 Text("取消")
             }
         }
@@ -505,7 +508,8 @@ fun SubscriptionManagerSection(
                     TextButton(
                         onClick = {
                             expandedGroups = if (allExpanded) emptySet() else groupedSources.keys.toSet()
-                        }
+                        },
+                        modifier = Modifier.tvFocusHighlight()
                     ) {
                         Text(if (allExpanded) "全部折叠" else "全部展开")
                     }
@@ -538,7 +542,8 @@ fun SubscriptionManagerSection(
                                 healthProgress = "测活完成：可用 $alive / 异常 ${dead.size}"
                                 healthChecking = false
                             }
-                        }
+                        },
+                        modifier = Modifier.tvFocusHighlight()
                     ) {
                         Text(if (healthChecking) "测活中..." else "一键测活")
                     }
@@ -579,7 +584,8 @@ fun SubscriptionManagerSection(
                                 reloadAll()
                                 onSourcesChanged()
                             }
-                        }
+                        },
+                        modifier = Modifier.tvFocusHighlight()
                     ) {
                         Text("禁用失效源 (${deadSourceKeys.size})", color = MaterialTheme.colorScheme.error)
                     }
@@ -638,7 +644,8 @@ fun SubscriptionManagerSection(
                                 onClick = {
                                     renameTargetGroup = groupName
                                     renameInput = groupName
-                                }
+                                },
+                                modifier = Modifier.tvFocusHighlight()
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Edit,
@@ -647,7 +654,8 @@ fun SubscriptionManagerSection(
                             }
 
                             IconButton(
-                                onClick = { deleteGroupTarget = groupName }
+                                onClick = { deleteGroupTarget = groupName },
+                                modifier = Modifier.tvFocusHighlight()
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Delete,
@@ -663,7 +671,8 @@ fun SubscriptionManagerSection(
                                     } else {
                                         expandedGroups + groupName
                                     }
-                                }
+                                },
+                                modifier = Modifier.tvFocusHighlight()
                             ) {
                                 Icon(
                                     imageVector = if (isExpanded) {
@@ -763,7 +772,8 @@ fun SubscriptionManagerSection(
                                             },
                                             colors = ButtonDefaults.textButtonColors(
                                                 contentColor = MaterialTheme.colorScheme.error
-                                            )
+                                            ),
+                                            modifier = Modifier.tvFocusHighlight()
                                         ) {
                                             Text("删除")
                                         }
@@ -840,7 +850,8 @@ fun SubscriptionManagerSection(
                                 },
                                 colors = ButtonDefaults.textButtonColors(
                                     contentColor = MaterialTheme.colorScheme.error
-                                )
+                                ),
+                                modifier = Modifier.tvFocusHighlight()
                             ) {
                                 Text("删除")
                             }
@@ -884,13 +895,14 @@ fun SubscriptionManagerSection(
                             onSourcesChanged()
                         }
                     },
-                    enabled = trimmed.isNotEmpty() && trimmed != oldGroup
+                    enabled = trimmed.isNotEmpty() && trimmed != oldGroup,
+                    modifier = Modifier.tvFocusHighlight()
                 ) {
                     Text("保存")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { renameTargetGroup = null }) {
+                TextButton(onClick = { renameTargetGroup = null }, modifier = Modifier.tvFocusHighlight()) {
                     Text("取消")
                 }
             }
@@ -918,13 +930,14 @@ fun SubscriptionManagerSection(
                     },
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
-                    )
+                    ),
+                    modifier = Modifier.tvFocusHighlight()
                 ) {
                     Text("确认删除")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteGroupTarget = null }) {
+                TextButton(onClick = { deleteGroupTarget = null }, modifier = Modifier.tvFocusHighlight()) {
                     Text("取消")
                 }
             }

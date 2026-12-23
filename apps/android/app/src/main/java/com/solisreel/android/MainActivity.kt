@@ -1,6 +1,7 @@
 @file:kotlin.OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.solisreel.android
 import androidx.compose.ui.focus.FocusRequester
+import com.solisreel.android.tv.tvFocusHighlight
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -579,7 +580,7 @@ val defaultCols = if (TvMode.isCarFlavor) 5 else 3
                     color = MaterialTheme.colorScheme.background
                 ) {
                     when {
-                        showSafeRecovery -> { val crashFile = remember { File(filesDir, "last_crash.log") }; val crashPreview = remember { runCatching { if (crashFile.exists()) crashFile.readLines().take(20).joinToString(10.toChar().toString()).ifBlank { "（崩溃日志文件为空）" } else "（未找到 last_crash.log 崩溃日志）" }.getOrElse { "（读取崩溃日志失败：${it.message}）" } }; val scrollState = rememberScrollState(); Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(text = "检测到上次启动闪退，已进入安全模式", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error); Text(text = "已暂停核心初始化与爬虫加载。您可以先清理异常订阅或直接跳过首页加载排查。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Surface(modifier = Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) { Text(text = crashPreview, modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(12.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant) }; Button(onClick = { runCatching { val realStore = File(filesDir, "solis_store.json"); if (realStore.exists()) { realStore.copyTo(File(filesDir, "solis_store.json.bak"), overwrite = true); runCatching { val obj = JSONObject(realStore.readText()); obj.put("sources", JSONArray()); realStore.writeText(obj.toString()) }.onFailure { realStore.delete() } }; File(codeCacheDir, "spider_jars").deleteRecursively(); PlayerPrefs.setLastSourceKey(applicationContext, ""); HomeSessionCache.sourceKey = ""; val bootPrefs = getSharedPreferences("solis_boot_guard", MODE_PRIVATE); bootPrefs.edit().putBoolean("booting", false).commit() }; solisSafeBootMode = false; showSafeRecovery = false }, modifier = Modifier.fillMaxWidth()) { Text("清理刚导入的异常订阅并进入") }; OutlinedButton(onClick = { solisSafeBootMode = true; runCatching { PlayerPrefs.setLastSourceKey(applicationContext, ""); val bootPrefs = getSharedPreferences("solis_boot_guard", MODE_PRIVATE); bootPrefs.edit().putBoolean("booting", false).commit() }; showSafeRecovery = false }, modifier = Modifier.fillMaxWidth()) { Text("跳过首页加载直接进入") }; OutlinedButton(onClick = { val fullLog = runCatching { if (crashFile.exists()) crashFile.readText() else "" }.getOrDefault("").ifBlank { crashPreview }; val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager; cm?.setPrimaryClip(android.content.ClipData.newPlainText("last_crash_log", fullLog)); Toast.makeText(this@MainActivity, "已复制崩溃日志", Toast.LENGTH_SHORT).show() }, modifier = Modifier.fillMaxWidth()) { Text("复制崩溃日志") } } } initError != null -> {
+                        showSafeRecovery -> { val crashFile = remember { File(filesDir, "last_crash.log") }; val crashPreview = remember { runCatching { if (crashFile.exists()) crashFile.readLines().take(20).joinToString(10.toChar().toString()).ifBlank { "（崩溃日志文件为空）" } else "（未找到 last_crash.log 崩溃日志）" }.getOrElse { "（读取崩溃日志失败：${it.message}）" } }; val scrollState = rememberScrollState(); Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(text = "检测到上次启动闪退，已进入安全模式", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error); Text(text = "已暂停核心初始化与爬虫加载。您可以先清理异常订阅或直接跳过首页加载排查。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Surface(modifier = Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) { Text(text = crashPreview, modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(12.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant) }; Button(onClick = { runCatching { val realStore = File(filesDir, "solis_store.json"); if (realStore.exists()) { realStore.copyTo(File(filesDir, "solis_store.json.bak"), overwrite = true); runCatching { val obj = JSONObject(realStore.readText()); obj.put("sources", JSONArray()); realStore.writeText(obj.toString()) }.onFailure { realStore.delete() } }; File(codeCacheDir, "spider_jars").deleteRecursively(); PlayerPrefs.setLastSourceKey(applicationContext, ""); HomeSessionCache.sourceKey = ""; val bootPrefs = getSharedPreferences("solis_boot_guard", MODE_PRIVATE); bootPrefs.edit().putBoolean("booting", false).commit() }; solisSafeBootMode = false; showSafeRecovery = false }, modifier = Modifier.fillMaxWidth().tvFocusHighlight()) { Text("清理刚导入的异常订阅并进入") }; OutlinedButton(onClick = { solisSafeBootMode = true; runCatching { PlayerPrefs.setLastSourceKey(applicationContext, ""); val bootPrefs = getSharedPreferences("solis_boot_guard", MODE_PRIVATE); bootPrefs.edit().putBoolean("booting", false).commit() }; showSafeRecovery = false }, modifier = Modifier.fillMaxWidth().tvFocusHighlight()) { Text("跳过首页加载直接进入") }; OutlinedButton(onClick = { val fullLog = runCatching { if (crashFile.exists()) crashFile.readText() else "" }.getOrDefault("").ifBlank { crashPreview }; val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager; cm?.setPrimaryClip(android.content.ClipData.newPlainText("last_crash_log", fullLog)); Toast.makeText(this@MainActivity, "已复制崩溃日志", Toast.LENGTH_SHORT).show() }, modifier = Modifier.fillMaxWidth().tvFocusHighlight()) { Text("复制崩溃日志") } } } initError != null -> {
                             Box(
                                 modifier = Modifier.fillMaxSize().padding(24.dp),
                                 contentAlignment = Alignment.Center
@@ -1349,7 +1350,8 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                                 importingQuickSub = false
                             }
                         }
-                    }
+                    },
+                    modifier = Modifier.tvFocusHighlight()
                 ) {
                     Text(if (importingQuickSub) "导入中..." else "导入")
                 }
@@ -1361,13 +1363,15 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                         onClick = {
                             showQuickSubDialog = false
                             quickLocalPicker.launch(arrayOf("*/*"))
-                        }
+                        },
+                        modifier = Modifier.tvFocusHighlight()
                     ) {
                         Text("导入本地订阅")
                     }
                     TextButton(
                         enabled = !importingQuickSub,
-                        onClick = { showQuickSubDialog = false }
+                        onClick = { showQuickSubDialog = false },
+                        modifier = Modifier.tvFocusHighlight()
                     ) {
                         Text("取消")
                     }
@@ -1574,7 +1578,7 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                                 OutlinedButton(
                                     enabled = !importingMusicSub,
                                     onClick = { musicLocalPicker.launch(arrayOf("*/*")) },
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth().tvFocusHighlight()
                                 ) {
                                     Text("从本地文件导入洛雪音源 (.js / .json)")
                                 }
@@ -1609,13 +1613,14 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                                         }
                                         importingMusicSub = false
                                     }
-                                }
+                                },
+                                modifier = Modifier.tvFocusHighlight()
                             ) {
                                 Text(if (importingMusicSub) "导入中..." else "导入在线音源")
                             }
                         },
                         dismissButton = {
-                            TextButton(enabled = !importingMusicSub, onClick = { showMusicImportDialog = false }) {
+                            TextButton(enabled = !importingMusicSub, onClick = { showMusicImportDialog = false }, modifier = Modifier.tvFocusHighlight()) {
                                 Text("取消")
                             }
                         }
@@ -1982,7 +1987,7 @@ if (isTvHomeSearch) {
 } else {
 OutlinedButton(
 onClick = { showSourcePicker = true },
-modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+modifier = Modifier.weight(1f).height(46.dp).tvFocusHighlight(), shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
 ) {
 Text(
 text = "${currentSource.name.takeIf { it.isNotBlank() } ?: "线路"} ▼", softWrap = false, textAlign = TextAlign.Center,
@@ -2035,14 +2040,14 @@ selectedTypeId = null
 loadHome(selectedSourceKey)
 }
 },
-modifier = Modifier.size(36.dp)
+modifier = Modifier.size(36.dp).tvFocusHighlight()
 ) {
 Icon(Icons.Filled.Close, contentDescription = "清空", modifier = Modifier.size(18.dp))
 }
 }
 IconButton(
 onClick = { performInlineSearch(inlineQuery) },
-modifier = Modifier.size(36.dp)
+modifier = Modifier.size(36.dp).tvFocusHighlight()
 ) {
 Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.size(20.dp))
 }
@@ -2148,7 +2153,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                     }
                                     IconButton(
                                         onClick = { showSourcePicker = false },
-                                        modifier = Modifier.size(34.dp)
+                                        modifier = Modifier.size(34.dp).tvFocusHighlight()
                                     ) {
                                         Icon(Icons.Filled.Close, contentDescription = "关闭", modifier = Modifier.size(20.dp))
                                     }
@@ -2202,7 +2207,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                         if (pickerQuery.isNotEmpty()) {
                                             IconButton(
                                                 onClick = { pickerQuery = "" },
-                                                modifier = Modifier.size(28.dp)
+                                                modifier = Modifier.size(28.dp).tvFocusHighlight()
                                             ) {
                                                 Icon(Icons.Filled.Close, contentDescription = "清空", modifier = Modifier.size(16.dp))
                                             }
@@ -2226,7 +2231,8 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                 selectedGroup = "全部"
                                             },
                                             shape = RoundedCornerShape(999.dp),
-                                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                            modifier = Modifier.tvFocusHighlight()
                                         ) {
                                             Text(
                                                 text = tLabel,
@@ -2250,7 +2256,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                     } else {
                                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                                     },
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth().tvFocusHighlight()
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -2330,7 +2336,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                     border = if (isCurGroup) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(38.dp)
+                                                        .height(38.dp).tvFocusHighlight()
                                                 ) {
                                                     Row(
                                                         modifier = Modifier
@@ -2407,7 +2413,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                             },
                                             enabled = curIdx > 0,
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(26.dp)
+                                            modifier = Modifier.height(26.dp).tvFocusHighlight()
                                         ) {
                                             Text("← 前移", style = MaterialTheme.typography.labelSmall)
                                         }
@@ -2421,7 +2427,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                             },
                                             enabled = curIdx < allRealGroups.lastIndex,
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(26.dp)
+                                            modifier = Modifier.height(26.dp).tvFocusHighlight()
                                         ) {
                                             Text("后移 →", style = MaterialTheme.typography.labelSmall)
                                         }
@@ -2434,7 +2440,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                             },
                                             enabled = curIdx > 0,
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(26.dp)
+                                            modifier = Modifier.height(26.dp).tvFocusHighlight()
                                         ) {
                                             Text("置顶", style = MaterialTheme.typography.labelSmall)
                                         }
@@ -2496,7 +2502,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                 border = if (isSelected) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(42.dp)
+                                                    .height(42.dp).tvFocusHighlight()
                                             ) {
                                                 Row(
                                                     modifier = Modifier
@@ -2646,7 +2652,7 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 SolisPosterShimmerGrid(columns = posterColumns)
             }
-        } else if (vodItems.isEmpty() && homeError != null) { Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { val displayErr = homeError?.let { if (it.contains("JSONArray.length()") || it.contains("NullPointerException")) "该线路上游接口返回数据异常（空列表），请点击重试或切换其他线路" else it } ?: "加载失败"; Text(displayErr, color = MaterialTheme.colorScheme.error); Button(onClick = { loadHome(selectedSourceKey) }) { Text("重试") } } } } else if (vodItems.isEmpty()) {
+        } else if (vodItems.isEmpty() && homeError != null) { Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { val displayErr = homeError?.let { if (it.contains("JSONArray.length()") || it.contains("NullPointerException")) "该线路上游接口返回数据异常（空列表），请点击重试或切换其他线路" else it } ?: "加载失败"; Text(displayErr, color = MaterialTheme.colorScheme.error); Button(onClick = { loadHome(selectedSourceKey) }, modifier = Modifier.tvFocusHighlight()) { Text("重试") } } } } else if (vodItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(if (inlineSearchActive && inlineQuery.trim().isNotEmpty()) "未在当前线路找到对应关键词" else "输入关键词搜索或切换点播源浏览")
             }
@@ -3445,7 +3451,7 @@ fun LiveScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowItems.forEach { (src, displayName) ->
                         FilterChip(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).tvFocusHighlight(),
                             shape = RoundedCornerShape(999.dp),
                             selected = src.key == selectedLiveKey,
                             onClick = {
@@ -3483,7 +3489,7 @@ fun LiveScreen(
                         TextButton(
                             onClick = { liveSourcesExpanded = !liveSourcesExpanded },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.align(Alignment.CenterEnd)
+                            modifier = Modifier.align(Alignment.CenterEnd).tvFocusHighlight()
                         ) {
                             Text(if (liveSourcesExpanded) "收起 ▲" else "展开 (+${sourceItems.size - 3}) ▼")
                         }
@@ -3516,7 +3522,7 @@ fun LiveScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowItems.forEach { (grpKey, grpLabel) ->
                         FilterChip(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).tvFocusHighlight(),
                             shape = RoundedCornerShape(999.dp),
                             selected = selectedChannelGroup == grpKey,
                             onClick = { selectedChannelGroup = grpKey },
@@ -3532,7 +3538,7 @@ fun LiveScreen(
                         TextButton(
                             onClick = { liveGroupsExpanded = !liveGroupsExpanded },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.align(Alignment.CenterEnd)
+                            modifier = Modifier.align(Alignment.CenterEnd).tvFocusHighlight()
                         ) {
                             Text(if (liveGroupsExpanded) "收起 ▲" else "展开 (+${groupItems.size - 3}) ▼")
                         }
@@ -3629,13 +3635,14 @@ fun HistoryScreen(
                             }
                             history = emptyList()
                         }
-                    }
+                    },
+                    modifier = Modifier.tvFocusHighlight()
                 ) {
                     Text("清空历史")
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("观看历史") }); FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("我的收藏") }) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("观看历史") }, modifier = Modifier.tvFocusHighlight()); FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("我的收藏") }, modifier = Modifier.tvFocusHighlight()) }
         Spacer(modifier = Modifier.height(8.dp))
         if (subTab == 1) {
             FavoritesListSection(onQuickSearch = onNavigateToSearch)
@@ -4076,8 +4083,8 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         )
         Text("自定义背景与动态极光", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { bgPicker.launch("image/*") }, modifier = Modifier.weight(1f)) { Text("选择相册背景图", fontSize = 13.sp, maxLines = 1) }
-            OutlinedButton(onClick = { SolisBgPrefs.setCustomBgPath(context, ""); onCustomBgPathChange("") }, enabled = customBgPath.isNotBlank(), modifier = Modifier.weight(1f)) { Text("恢复动态极光", fontSize = 13.sp, maxLines = 1) }
+            OutlinedButton(onClick = { bgPicker.launch("image/*") }, modifier = Modifier.weight(1f).tvFocusHighlight()) { Text("选择相册背景图", fontSize = 13.sp, maxLines = 1) }
+            OutlinedButton(onClick = { SolisBgPrefs.setCustomBgPath(context, ""); onCustomBgPathChange("") }, enabled = customBgPath.isNotBlank(), modifier = Modifier.weight(1f).tvFocusHighlight()) { Text("恢复动态极光", fontSize = 13.sp, maxLines = 1) }
         }
         Text("背景通透度", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SolisUniformChipGrid(
@@ -4197,7 +4204,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().tvFocusHighlight()
         ) {
             Text("保存外观设置")
         }
@@ -4212,7 +4219,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         var dlPkgInput by remember { mutableStateOf("") }
         var showInstalledDlDialog by remember { mutableStateOf(false) }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showInstalledDlDialog = true }, modifier = Modifier.weight(1f)) { Text("选择已安装软件") }
+            OutlinedButton(onClick = { showInstalledDlDialog = true }, modifier = Modifier.weight(1f).tvFocusHighlight()) { Text("选择已安装软件") }
             OutlinedButton(
                 onClick = {
                     val pkg = dlPkgInput.trim()
@@ -4233,7 +4240,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                         Toast.makeText(context, "已添加 $name", Toast.LENGTH_SHORT).show()
                     }
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).tvFocusHighlight()
             ) { Text("添加到列表") }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -4255,7 +4262,8 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                                 val next = extDownloaders.map { it.copy(isDefault = it.id == item.id) }
                                 PlayerPrefs.saveExternalDownloaders(context, next)
                                 extDownloaders = next
-                            }) { Text("设为默认") }
+                            },
+                                modifier = Modifier.tvFocusHighlight()) { Text("设为默认") }
                         }
                         TextButton(onClick = {
                             var next = extDownloaders.filter { it.id != item.id }
@@ -4264,7 +4272,8 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                             }
                             PlayerPrefs.saveExternalDownloaders(context, next)
                             extDownloaders = next
-                        }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                        },
+                            modifier = Modifier.tvFocusHighlight()) { Text("删除", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
@@ -4310,7 +4319,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { showInstalledDlDialog = false }) { Text("关闭") } }
+                confirmButton = { TextButton(onClick = { showInstalledDlDialog = false }, modifier = Modifier.tvFocusHighlight()) { Text("关闭") } }
             )
         }
         }
@@ -4426,13 +4435,13 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().tvFocusHighlight()
             ) {
                 Text("导入视频订阅")
             }
             OutlinedButton(
                 onClick = { localSourceLauncher.launch(arrayOf("*/*")) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().tvFocusHighlight()
             ) {
                 Text("从本地文件导入视频源")
             }
@@ -4496,13 +4505,13 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().tvFocusHighlight()
             ) {
                 Text("导入在线音源")
             }
             OutlinedButton(
                 onClick = { settingsMusicLocalLauncher.launch(arrayOf("*/*")) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().tvFocusHighlight()
             ) {
                 Text("从本地文件导入洛雪音源 (.js / .json)")
             }
@@ -4743,7 +4752,7 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_LONG
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().tvFocusHighlight()
         ) {
             Text("一键导出运行日志")
         }
@@ -4769,14 +4778,14 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                         }
                     }
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).tvFocusHighlight()
             ) {
                 Text("导出配置备份")
             }
 
             Button(
                 onClick = { showBackupDialog = true },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).tvFocusHighlight()
             ) {
                 Text("恢复配置备份")
             }
@@ -4980,8 +4989,8 @@ Toast.makeText(context, "\u5df2\u5bfc\u51fa\u5230 $savedPath", Toast.LENGTH_SHOR
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { qrRefreshKey++ }) { Text("刷新二维码") } },
-            dismissButton = { TextButton(onClick = { showUcTvQrDialog = false }) { Text("关闭") } }
+            confirmButton = { TextButton(onClick = { qrRefreshKey++ }, modifier = Modifier.tvFocusHighlight()) { Text("刷新二维码") } },
+            dismissButton = { TextButton(onClick = { showUcTvQrDialog = false }, modifier = Modifier.tvFocusHighlight()) { Text("关闭") } }
         )
     }
     if (showDriveWebDialog) {
@@ -5107,10 +5116,11 @@ showDriveWebDialog = false
                             }
                             currentUrl = target
                             webViewRef?.loadUrl(target)
-                        }) {
+                        },
+                            modifier = Modifier.tvFocusHighlight()) {
                             Text("前往")
                         }
-                        TextButton(onClick = { showDriveWebDialog = false }) {
+                        TextButton(onClick = { showDriveWebDialog = false }, modifier = Modifier.tvFocusHighlight()) {
                             Text("关闭")
                         }
                     }
@@ -5146,7 +5156,7 @@ showDriveWebDialog = false
                                     }
                                 }
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).tvFocusHighlight()
                         ) {
                             Text("一键提取并保存")
                         }
@@ -5157,7 +5167,8 @@ showDriveWebDialog = false
                                     wv.settings.userAgentString = if (isDesktopMode) desktopUa else defaultMobileUa
                                     wv.setInitialScale(if (isDesktopMode) 35 else 0); wv.reload()
                                 }
-                            }
+                            },
+                            modifier = Modifier.tvFocusHighlight()
                         ) {
                             Text(if (isDesktopMode) "切手机版" else "切桌面扫码版")
                         }
@@ -5224,7 +5235,8 @@ showDriveWebDialog = false
                                 } else {
                                     Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
                                 }
-                            }
+                            },
+                            modifier = Modifier.tvFocusHighlight()
                         ) {
                             Text("从剪贴板粘贴")
                         }
@@ -5248,12 +5260,13 @@ showDriveWebDialog = false
                             Toast.makeText(context, "保存失败: " + (it.message ?: ""), Toast.LENGTH_SHORT).show()
                         }
                     }
-                }) {
+                },
+                    modifier = Modifier.tvFocusHighlight()) {
                     Text("保存")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showManualDriveDialog = false }) {
+                TextButton(onClick = { showManualDriveDialog = false }, modifier = Modifier.tvFocusHighlight()) {
                     Text("取消")
                 }
             }
@@ -5263,7 +5276,7 @@ showDriveWebDialog = false
         AlertDialog(
             onDismissRequest = { showBackupDialog = false },
             title = { Text("配置备份 / 恢复") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = { backupFilePicker.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("从本地备份文件选择 (.json)") }
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton(onClick = { backupFilePicker.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth().tvFocusHighlight()) { Text("从本地备份文件选择 (.json)") }
             
                 OutlinedTextField(
                     value = backupJson,
@@ -5303,13 +5316,14 @@ showDriveWebDialog = false
                                 Toast.makeText(context, "恢复失败: ${it.message}", Toast.LENGTH_SHORT).show()
                             }
                         }
-                    }
+                    },
+                    modifier = Modifier.tvFocusHighlight()
                 ) {
                     Text("导入恢复")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showBackupDialog = false }) {
+                TextButton(onClick = { showBackupDialog = false }, modifier = Modifier.tvFocusHighlight()) {
                     Text("关闭")
                 }
             }
@@ -6370,7 +6384,7 @@ fun Media3PlayerOverlay(
                         Text("ExoPlayer 暂不支持该视频编码", color = Color(0xFFFFD166), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text("检测到编码：$uCodec（当前仅音频播放）", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = { switchPlayerEngine("mpv") }) { Text("切 MPV 内核播放") }
+                            Button(onClick = { switchPlayerEngine("mpv") }, modifier = Modifier.tvFocusHighlight()) { Text("切 MPV 内核播放") }
                             OutlinedButton(onClick = {
                                 val playLink = resolvedUrl.orEmpty().ifBlank { session.directUrl }
                                 if (playLink.isNotBlank()) {
@@ -6380,7 +6394,8 @@ fun Media3PlayerOverlay(
                                         context.startActivity(Intent.createChooser(intent, "选择外部播放器"))
                                     }
                                 }
-                            }) { Text("用外置播放器打开") }
+                            },
+                                modifier = Modifier.tvFocusHighlight()) { Text("用外置播放器打开") }
                         }
                     }
                 }
@@ -6589,7 +6604,7 @@ fun Media3PlayerOverlay(
             if (showControls && !tvPlayerMode) {
                 IconButton(
                     onClick = { isLocked = !isLocked },
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp)
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp).tvFocusHighlight()
                 ) {
                     Icon(
                         if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
@@ -6640,7 +6655,8 @@ fun Media3PlayerOverlay(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = { val cur = engineCurrentPosMs().coerceAtLeast(currentPosMs); if (cur > 0L) pendingRefreshResumeMs = cur; resolving = true; if (useMpv) mpvViewRef?.stop() else { exoPlayer.stop(); exoPlayer.clearMediaItems() }; reloadNonce += 1 },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.tvFocusHighlight()
                             ) {
                                 Text("重试", maxLines = 1, softWrap = false)
                             }
@@ -6664,12 +6680,14 @@ fun Media3PlayerOverlay(
                                         Toast.makeText(context, "未找到可用的外置播放器", Toast.LENGTH_SHORT).show()
                                     }
                                 }
-                            }) {
+                            },
+                                modifier = Modifier.tvFocusHighlight()) {
                                 Text("外置播放器", maxLines = 1, softWrap = false)
                             }
                             Button(
                                 onClick = { onClose() },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.tvFocusHighlight()
                             ) {
                                 Text("返回换源", maxLines = 1, softWrap = false)
                             }
@@ -6678,8 +6696,8 @@ fun Media3PlayerOverlay(
                 }
             }
 playerAutoAuthProvider?.let { authProv ->
-    if (authProv == "uc") { var qrSession by remember(authProv) { mutableStateOf<UcTvQrSession?>(null) }; var statusText by remember(authProv) { mutableStateOf("正在生成 UC TV 登录二维码...") }; LaunchedEffect(authProv) { val createRes = withContext(Dispatchers.IO) { UcTvOAuth.create() }; val s = createRes.getOrNull(); if (s == null) { statusText = "二维码生成失败：${createRes.exceptionOrNull()?.message ?: "网络异常"}"; return@LaunchedEffect }; qrSession = s; statusText = "请使用手机 UC 浏览器扫码登录"; while (playerAutoAuthProvider == "uc") { delay(2000L); val pollRes = withContext(Dispatchers.IO) { UcTvOAuth.poll(s) }; when (pollRes) { is UcTvPollResult.Pending -> {}; is UcTvPollResult.Expired -> { statusText = "二维码已过期，请关闭重试"; break }; is UcTvPollResult.Error -> { statusText = "轮询失败：${pollRes.message}"; break }; is UcTvPollResult.Authorized -> { statusText = "授权成功，正在保存凭证..."; val exRes = withContext(Dispatchers.IO) { UcTvOAuth.exchange(s, pollRes.code) }; val fullJson = exRes.getOrNull(); if (!fullJson.isNullOrBlank()) { withContext(Dispatchers.IO) { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv"); put("cookie", fullJson) }); SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv_device_id"); put("cookie", s.deviceId) }); val updated = AndroidSpiderBridge.readDriveCookiesFromDisk(context).toMutableMap(); updated["uc_tv"] = fullJson; updated["uc_tv_device_id"] = s.deviceId; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updated) }; Toast.makeText(context, "UC 授权成功，自动续播中", Toast.LENGTH_SHORT).show(); playerAutoAuthProvider = null; playErrorMsg = null; reloadNonce += 1 } else { statusText = "换取令牌失败：${exRes.exceptionOrNull()?.message ?: "未知错误"}" }; break } } } }; Dialog(onDismissRequest = { playerAutoAuthProvider = null }) { Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) { Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("UC 网盘扫码登录", style = MaterialTheme.typography.titleMedium); val qrRaw = qrSession?.qrData?.trim().orEmpty(); if (qrRaw.startsWith("http", ignoreCase = true)) { AsyncImage(model = qrRaw, contentDescription = null, modifier = Modifier.size(200.dp)) } else if (qrRaw.isNotEmpty()) { val bmp = remember(qrRaw) { runCatching { val b64 = qrRaw.substringAfter("base64,", qrRaw); val bytes = Base64.decode(b64, Base64.DEFAULT); BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull() }; if (bmp != null) Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(200.dp)) else CircularProgressIndicator() } else { CircularProgressIndicator() }; Text(statusText, style = MaterialTheme.typography.bodySmall); TextButton(onClick = { playerAutoAuthProvider = null }) { Text("取消") } } } } }
-    else { val loginUrl = when (authProv) { "baidu" -> "https" + "://" + "pan." + "baidu" + ".com"; "pan115" -> "https" + "://" + "115" + ".com"; "aliyun" -> "https" + "://" + "www." + "alipan" + ".com/sign/in"; else -> "https" + "://" + "pan." + "quark" + ".cn" }; val desktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"; LaunchedEffect(authProv) { val cm = CookieManager.getInstance(); cm.setAcceptCookie(true); while (playerAutoAuthProvider == authProv) { delay(1500L); val cookieStr = cm.getCookie(loginUrl).orEmpty(); val ok = when (authProv) { "quark" -> cookieStr.contains("__pus=") && cookieStr.contains("__puus="); "baidu" -> cookieStr.contains("BDUSS=") && cookieStr.contains("STOKEN="); "pan115" -> cookieStr.contains("UID=") && cookieStr.contains("CID=") && cookieStr.contains("SEID="); "aliyun" -> cookieStr.contains("refresh_token") || cookieStr.contains("token=") || cookieStr.contains("SESSIONID="); else -> cookieStr.isNotBlank() }; if (ok) { withContext(Dispatchers.IO) { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", authProv); put("cookie", cookieStr) }); val updated = AndroidSpiderBridge.readDriveCookiesFromDisk(context).toMutableMap(); updated[authProv] = cookieStr; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updated) }; Toast.makeText(context, "登录成功，自动续播中", Toast.LENGTH_SHORT).show(); playerAutoAuthProvider = null; playErrorMsg = null; reloadNonce += 1; break } } }; Dialog(onDismissRequest = { playerAutoAuthProvider = null }) { Surface(modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.85f), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) { Column(modifier = Modifier.fillMaxSize()) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("${authProv.uppercase()} 扫码登录", style = MaterialTheme.typography.titleMedium); TextButton(onClick = { playerAutoAuthProvider = null }) { Text("关闭") } }; AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { ctx -> WebView(ctx).apply { settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.useWideViewPort = true; settings.loadWithOverviewMode = true; settings.userAgentString = desktopUa; CookieManager.getInstance().setAcceptThirdPartyCookies(this, true); webViewClient = WebViewClient(); loadUrl(loginUrl) } }) } } } }
+    if (authProv == "uc") { var qrSession by remember(authProv) { mutableStateOf<UcTvQrSession?>(null) }; var statusText by remember(authProv) { mutableStateOf("正在生成 UC TV 登录二维码...") }; LaunchedEffect(authProv) { val createRes = withContext(Dispatchers.IO) { UcTvOAuth.create() }; val s = createRes.getOrNull(); if (s == null) { statusText = "二维码生成失败：${createRes.exceptionOrNull()?.message ?: "网络异常"}"; return@LaunchedEffect }; qrSession = s; statusText = "请使用手机 UC 浏览器扫码登录"; while (playerAutoAuthProvider == "uc") { delay(2000L); val pollRes = withContext(Dispatchers.IO) { UcTvOAuth.poll(s) }; when (pollRes) { is UcTvPollResult.Pending -> {}; is UcTvPollResult.Expired -> { statusText = "二维码已过期，请关闭重试"; break }; is UcTvPollResult.Error -> { statusText = "轮询失败：${pollRes.message}"; break }; is UcTvPollResult.Authorized -> { statusText = "授权成功，正在保存凭证..."; val exRes = withContext(Dispatchers.IO) { UcTvOAuth.exchange(s, pollRes.code) }; val fullJson = exRes.getOrNull(); if (!fullJson.isNullOrBlank()) { withContext(Dispatchers.IO) { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv"); put("cookie", fullJson) }); SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", "uc_tv_device_id"); put("cookie", s.deviceId) }); val updated = AndroidSpiderBridge.readDriveCookiesFromDisk(context).toMutableMap(); updated["uc_tv"] = fullJson; updated["uc_tv_device_id"] = s.deviceId; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updated) }; Toast.makeText(context, "UC 授权成功，自动续播中", Toast.LENGTH_SHORT).show(); playerAutoAuthProvider = null; playErrorMsg = null; reloadNonce += 1 } else { statusText = "换取令牌失败：${exRes.exceptionOrNull()?.message ?: "未知错误"}" }; break } } } }; Dialog(onDismissRequest = { playerAutoAuthProvider = null }) { Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) { Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) { Text("UC 网盘扫码登录", style = MaterialTheme.typography.titleMedium); val qrRaw = qrSession?.qrData?.trim().orEmpty(); if (qrRaw.startsWith("http", ignoreCase = true)) { AsyncImage(model = qrRaw, contentDescription = null, modifier = Modifier.size(200.dp)) } else if (qrRaw.isNotEmpty()) { val bmp = remember(qrRaw) { runCatching { val b64 = qrRaw.substringAfter("base64,", qrRaw); val bytes = Base64.decode(b64, Base64.DEFAULT); BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull() }; if (bmp != null) Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(200.dp)) else CircularProgressIndicator() } else { CircularProgressIndicator() }; Text(statusText, style = MaterialTheme.typography.bodySmall); TextButton(onClick = { playerAutoAuthProvider = null }, modifier = Modifier.tvFocusHighlight()) { Text("取消") } } } } }
+    else { val loginUrl = when (authProv) { "baidu" -> "https" + "://" + "pan." + "baidu" + ".com"; "pan115" -> "https" + "://" + "115" + ".com"; "aliyun" -> "https" + "://" + "www." + "alipan" + ".com/sign/in"; else -> "https" + "://" + "pan." + "quark" + ".cn" }; val desktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"; LaunchedEffect(authProv) { val cm = CookieManager.getInstance(); cm.setAcceptCookie(true); while (playerAutoAuthProvider == authProv) { delay(1500L); val cookieStr = cm.getCookie(loginUrl).orEmpty(); val ok = when (authProv) { "quark" -> cookieStr.contains("__pus=") && cookieStr.contains("__puus="); "baidu" -> cookieStr.contains("BDUSS=") && cookieStr.contains("STOKEN="); "pan115" -> cookieStr.contains("UID=") && cookieStr.contains("CID=") && cookieStr.contains("SEID="); "aliyun" -> cookieStr.contains("refresh_token") || cookieStr.contains("token=") || cookieStr.contains("SESSIONID="); else -> cookieStr.isNotBlank() }; if (ok) { withContext(Dispatchers.IO) { SolisNative.call("save_drive_cookie", JSONObject().apply { put("provider", authProv); put("cookie", cookieStr) }); val updated = AndroidSpiderBridge.readDriveCookiesFromDisk(context).toMutableMap(); updated[authProv] = cookieStr; AndroidSpiderBridge.writeDriveCookiesToDisk(context, updated) }; Toast.makeText(context, "登录成功，自动续播中", Toast.LENGTH_SHORT).show(); playerAutoAuthProvider = null; playErrorMsg = null; reloadNonce += 1; break } } }; Dialog(onDismissRequest = { playerAutoAuthProvider = null }) { Surface(modifier = Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.85f), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) { Column(modifier = Modifier.fillMaxSize()) { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { Text("${authProv.uppercase()} 扫码登录", style = MaterialTheme.typography.titleMedium); TextButton(onClick = { playerAutoAuthProvider = null }, modifier = Modifier.tvFocusHighlight()) { Text("关闭") } }; AndroidView(modifier = Modifier.weight(1f).fillMaxWidth(), factory = { ctx -> WebView(ctx).apply { settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.useWideViewPort = true; settings.loadWithOverviewMode = true; settings.userAgentString = desktopUa; CookieManager.getInstance().setAcceptThirdPartyCookies(this, true); webViewClient = WebViewClient(); loadUrl(loginUrl) } }) } } } }
 }
 if (showDownloaderPickerDialog) {
     val dlUrl = downloadDirectUrl.orEmpty().ifBlank { resolvedUrl.orEmpty() }.ifBlank { session.directUrl }.trim()
@@ -6690,7 +6708,7 @@ if (showDownloaderPickerDialog) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 list.forEach { item ->
-                    OutlinedButton(onClick = { showDownloaderPickerDialog = false; launchDownloaderPkg(item.packageName, dlUrl, session.title) }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { showDownloaderPickerDialog = false; launchDownloaderPkg(item.packageName, dlUrl, session.title) }, modifier = Modifier.fillMaxWidth().tvFocusHighlight()) {
                         Text(if (item.isDefault) "${item.name}（默认）" else item.name)
                     }
                 }
@@ -6702,7 +6720,8 @@ if (showDownloaderPickerDialog) {
                             val req = android.app.DownloadManager.Request(Uri.parse(dlUrl))
                                 .setTitle(session.title)
                                 .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "${session.title.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.mp4")
+                                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "${session.title.replace(Regex("[\\\\/:*?\"<>|]"), "_",
+                    modifier = Modifier.tvFocusHighlight())}.mp4")
                             dm.enqueue(req)
                             Toast.makeText(context, "已加入系统下载队列", Toast.LENGTH_SHORT).show()
                         }.onFailure { Toast.makeText(context, "系统下载失败: ${it.message}", Toast.LENGTH_SHORT).show() }

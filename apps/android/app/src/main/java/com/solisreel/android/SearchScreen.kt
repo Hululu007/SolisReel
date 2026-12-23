@@ -1,6 +1,7 @@
 package com.solisreel.android
 
 import androidx.activity.compose.BackHandler
+import com.solisreel.android.tv.tvFocusHighlight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -390,7 +391,7 @@ fun SearchScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) { Text("← 返回") }
+                        TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp), modifier = Modifier.tvFocusHighlight()) { Text("← 返回") }
                         Text(text = "快捷搜索", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -439,7 +440,7 @@ fun SearchScreen(
                         if (query.isNotEmpty()) {
                             IconButton(
                                 onClick = { query = "" },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(28.dp).tvFocusHighlight()
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
@@ -452,7 +453,8 @@ fun SearchScreen(
                         TextButton(
                             onClick = { runSearch(query) },
                             enabled = !isSearching && query.isNotBlank(),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.tvFocusHighlight()
                         ) {
                             Text(
                                 text = "搜索",
@@ -479,7 +481,8 @@ fun SearchScreen(
                         )
                         TextButton(
                             onClick = { searchAllGroups = !searchAllGroups; if (query.isNotBlank()) runSearch(query) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.tvFocusHighlight()
                         ) {
                             Text(if (searchAllGroups) "全部订阅" else "当前订阅", style = MaterialTheme.typography.labelMedium)
                         }
