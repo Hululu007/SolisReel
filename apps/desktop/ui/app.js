@@ -7736,11 +7736,11 @@ function _setMusicHubTab(tabName) {
     const isMatch = b.dataset.musicTab === (tab === 'search' ? 'discover' : tab);
     b.classList.toggle('active', isMatch);
   });
-  // 切 Tab 时自动收起折叠面板
+  // 切 Tab 时自动收起音源选择弹窗与搜索范围弹窗
   $('music-hub-sources')?.classList.add('hidden');
-  $('music-hub-categories')?.classList.add('hidden');
   $('btn-music-source-picker')?.classList.remove('open');
-  $('btn-music-line-picker')?.classList.remove('open');
+  $('music-search-scope-menu')?.classList.add('hidden');
+  $('btn-music-search-scope')?.classList.remove('open');
 
   const isDiscoverOrSearch = tab === 'discover' || tab === 'search';
   $('music-pane-discover-controls')?.classList.toggle('hidden', !isDiscoverOrSearch);
@@ -8105,41 +8105,24 @@ function _renderMusicHubArtistBar(activeArtist = '') {
 
 function _renderMusicHubCategories(classes, sourceId, sourceName) {
   const bar = $('music-hub-categories');
-  const linePickerBtn = $('btn-music-line-picker');
   if (!bar) return;
-  if (!Array.isArray(classes) || classes.length === 0) {
+  const filtered = (Array.isArray(classes) ? classes : []).filter((cls) => {
+    const cid = String(cls.type_id ?? cls.id ?? '').trim();
+    const cname = String(cls.type_name ?? cls.name ?? cid).trim();
+    if (!cid) return false;
+    if (cid === 'singers:hot' || cname === '热门歌手' || cname === '综合推荐') return false;
+    return true;
+  });
+  if (filtered.length === 0) {
     bar.classList.add('hidden');
     bar.innerHTML = '';
-    if (linePickerBtn) linePickerBtn.textContent = '线路：综合推荐 ▾';
     return;
   }
-  const activeCls = classes.find((c) => String(c.type_id ?? c.id ?? '') === String(_musicHubState.categoryId || ''));
-  if (linePickerBtn) {
-    linePickerBtn.textContent = `线路：${activeCls ? (activeCls.type_name ?? activeCls.name) : '综合推荐'} ▾`;
-  }
-  // 默认保持折叠，点击顶部「线路：xxx ▾」胶囊时再展开
   bar.innerHTML = '';
-  const allBtn = document.createElement('button');
-  allBtn.type = 'button';
-  allBtn.className = 'music-cat-pill' + (!_musicHubState.categoryId ? ' active' : '');
-  allBtn.textContent = '综合推荐';
-  allBtn.onclick = () => {
-    _musicHubState.categoryId = '';
-    _musicHubState.page = 1;
-    try { localStorage.setItem(MUSIC_LAST_LINE_PREFIX + sourceId, ''); } catch {}
-    bar.querySelectorAll('.music-cat-pill').forEach((b) => b.classList.remove('active'));
-    allBtn.classList.add('active');
-    bar.classList.add('hidden');
-    linePickerBtn?.classList.remove('open');
-    if (linePickerBtn) linePickerBtn.textContent = '线路：综合推荐 ▾';
-    loadMusicHubFeed(sourceId, sourceName, false, true);
-  };
-  bar.appendChild(allBtn);
-
-  for (const cls of classes) {
-    const cid = String(cls.type_id ?? cls.id ?? '');
-    const cname = String(cls.type_name ?? cls.name ?? cid);
-    if (!cid) continue;
+  bar.classList.remove('hidden');
+  for (const cls of filtered) {
+    const cid = String(cls.type_id ?? cls.id ?? '').trim();
+    const cname = String(cls.type_name ?? cls.name ?? cid).trim();
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'music-cat-pill' + (_musicHubState.categoryId === cid ? ' active' : '');
@@ -8150,9 +8133,6 @@ function _renderMusicHubCategories(classes, sourceId, sourceName) {
       try { localStorage.setItem(MUSIC_LAST_LINE_PREFIX + sourceId, cid); } catch {}
       bar.querySelectorAll('.music-cat-pill').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
-      bar.classList.add('hidden');
-      linePickerBtn?.classList.remove('open');
-      if (linePickerBtn) linePickerBtn.textContent = `线路：${cname} ▾`;
       loadMusicHubCategory(sourceId, sourceName, cid, 1, false);
     };
     bar.appendChild(btn);
@@ -8171,7 +8151,6 @@ function _renderMusicHubBreadcrumb(levels) {
   const bc = $('music-hub-breadcrumb');
   if (!bc) return;
   if (!Array.isArray(levels) || levels.length <= 1) {
-    bc.classList.add('hidden');
     bc.innerHTML = '';
     return;
   }
@@ -8328,32 +8307,17 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
       container.innerHTML = '';
 
       const banner = document.createElement('div');
-      banner.className = 'music-detail-banner';
+      banner.className = 'music-detail-banner music-detail-banner-compact';
       const cover = proxyPosterUrl ? proxyPosterUrl(detail.vod_pic || item.vod_pic) : (detail.vod_pic || item.vod_pic || '');
       banner.innerHTML = `
         ${cover ? `<img class="music-detail-cover" src="${escapeHtml(cover)}" alt="" />` : '<div class="music-detail-cover"></div>'}
         <div class="music-detail-meta">
           <h3>${escapeHtml(detail.vod_name || item.vod_name || '歌单')}</h3>
-          <p>共 ${eps.length} 首曲目 · 第 ${currentTrackPage}/${totalPages} 页（显示 ${startIdx + 1}-${endIdx}）· ${escapeHtml(route.name || '默认')}</p>
-          <div class="music-detail-routes" id="music-detail-route-pills"></div>
+          <p>共 ${eps.length} 首曲目 · 第 ${currentTrackPage}/${totalPages} 页（显示 ${startIdx + 1}-${endIdx}）</p>
         </div>
         <button id="btn-music-play-all" type="button" class="btn-gold btn-sm">▶ 播放全部</button>
       `;
       container.appendChild(banner);
-
-      const pillBox = banner.querySelector('#music-detail-route-pills');
-      routes.forEach((r, rIdx) => {
-        const pBtn = document.createElement('button');
-        pBtn.type = 'button';
-        pBtn.className = 'music-cat-pill' + (rIdx === activeRouteIdx ? ' active' : '');
-        pBtn.textContent = `${r.name} (${(r.episodes || []).length})`;
-        pBtn.onclick = () => {
-          activeRouteIdx = rIdx;
-          currentTrackPage = 1;
-          renderTrackList();
-        };
-        pillBox.appendChild(pBtn);
-      });
 
       const buildPagerBar = () => {
         if (totalPages <= 1) return null;
@@ -8406,8 +8370,7 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
         return bar;
       };
 
-      const topPager = buildPagerBar();
-      if (topPager) container.appendChild(topPager);
+
 
       const playTrackAt = (epIdx) => {
         const ep = eps[epIdx];
@@ -8685,9 +8648,22 @@ function initDesktopMusicEnhancements() {
     });
   });
 
-  // 音乐专区 4 栏切换
+  // 音乐专区 4 栏切换（点击「综合推荐」时切回综合推荐榜单）
   document.querySelectorAll('#music-hub-tabs [data-music-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => _setMusicHubTab(btn.dataset.musicTab));
+    btn.addEventListener('click', () => {
+      const targetTab = btn.dataset.musicTab;
+      _setMusicHubTab(targetTab);
+      if (targetTab === 'discover' && _musicHubState.selectedSourceId) {
+        const hadFilter = Boolean(_musicHubState.categoryId || _musicHubState.lastSearchKw);
+        if (hadFilter) {
+          _musicHubState.categoryId = '';
+          _musicHubState.lastSearchKw = '';
+          try { localStorage.setItem(MUSIC_LAST_LINE_PREFIX + _musicHubState.selectedSourceId, ''); } catch {}
+          const activeSrc = (_musicHubState.sources || []).find((s) => s.id === _musicHubState.selectedSourceId);
+          loadMusicHubFeed(_musicHubState.selectedSourceId, activeSrc?.name || _musicHubState.selectedSourceId, false, true);
+        }
+      }
+    });
   });
 
   $('btn-music-hub-import')?.addEventListener('click', () => _setMusicHubTab('sources'));
@@ -9183,24 +9159,51 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
       $('btn-music-hub-import')?.click();
     });
 
-    // 音乐中心顶部折叠胶囊：音源选择器 & 平台线路选择器
-    $('btn-music-source-picker')?.addEventListener('click', () => {
+    // 音乐中心顶部音源选择弹窗 & 搜索范围胶囊下拉（仅当前源 / 所有源）
+    $('btn-music-source-picker')?.addEventListener('click', (e) => {
+      e.stopPropagation();
       const srcBox = $('music-hub-sources');
-      const lineBox = $('music-hub-categories');
-      lineBox?.classList.add('hidden');
-      $('btn-music-line-picker')?.classList.remove('open');
       const willOpen = srcBox?.classList.contains('hidden');
       srcBox?.classList.toggle('hidden', !willOpen);
       $('btn-music-source-picker')?.classList.toggle('open', Boolean(willOpen));
     });
-    $('btn-music-line-picker')?.addEventListener('click', () => {
+    $('btn-music-search-scope')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = $('music-search-scope-menu');
+      const willOpen = menu?.classList.contains('hidden');
+      menu?.classList.toggle('hidden', !willOpen);
+      $('btn-music-search-scope')?.classList.toggle('open', Boolean(willOpen));
+    });
+    document.querySelectorAll('#music-search-scope-menu .music-scope-opt').forEach((opt) => {
+      opt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const val = opt.dataset.scope === 'all' ? 'all' : 'current';
+        const hiddenInput = $('music-search-scope');
+        if (hiddenInput) hiddenInput.value = val;
+        const trigger = $('btn-music-search-scope');
+        if (trigger) {
+          trigger.textContent = val === 'all' ? '所有源 ▾' : '仅当前源 ▾';
+          trigger.classList.remove('open');
+        }
+        document.querySelectorAll('#music-search-scope-menu .music-scope-opt').forEach((b) => {
+          b.classList.toggle('active', b === opt);
+        });
+        $('music-search-scope-menu')?.classList.add('hidden');
+      });
+    });
+    document.addEventListener('click', (ev) => {
+      const scopeWrap = $('music-search-scope-wrap');
+      const scopeMenu = $('music-search-scope-menu');
+      if (scopeMenu && !scopeMenu.classList.contains('hidden') && scopeWrap && !scopeWrap.contains(ev.target)) {
+        scopeMenu.classList.add('hidden');
+        $('btn-music-search-scope')?.classList.remove('open');
+      }
       const srcBox = $('music-hub-sources');
-      const lineBox = $('music-hub-categories');
-      srcBox?.classList.add('hidden');
-      $('btn-music-source-picker')?.classList.remove('open');
-      const willOpen = lineBox?.classList.contains('hidden');
-      lineBox?.classList.toggle('hidden', !willOpen);
-      $('btn-music-line-picker')?.classList.toggle('open', Boolean(willOpen));
+      const srcBtn = $('btn-music-source-picker');
+      if (srcBox && !srcBox.classList.contains('hidden') && !srcBox.contains(ev.target) && ev.target !== srcBtn && !srcBtn?.contains(ev.target)) {
+        srcBox.classList.add('hidden');
+        srcBtn?.classList.remove('open');
+      }
     });
 
     // 自建歌单新建按钮绑定
