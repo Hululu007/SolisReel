@@ -22,7 +22,9 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Format
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import com.solisreel.android.core.SolisNative
@@ -67,6 +69,9 @@ data class MusicPlaybackState(
     val album: String = "",
     val coverUrl: String = "",
     val qualityLabel: String = "",
+    val actualQualityKey: String = "",
+    val unavailableQualityKeys: Set<String> = emptySet(),
+    val trackSupportedQualityKeys: Set<String> = emptySet(),
     val isPlaying: Boolean = false,
     val isResolving: Boolean = false,
     val positionMs: Long = 0L,
@@ -112,9 +117,52 @@ private data class ParsedLxMeta(
     val album: String,
     val coverUrl: String,
     val quality: String,
+    val qualityKey: String = "",
+    val supportedQualities: Set<String> = emptySet(),
     val platform: String,
     val songId: String
 )
+
+internal fun normalizeQualityKey(raw: String): String {
+    val s = raw.trim().lowercase()
+    return when {
+        s == "master" || s.contains("母带") -> "master"
+        s == "atmos_plus" || s.contains("全景声+") -> "atmos_plus"
+        s == "atmos" || s.contains("全景声") -> "atmos"
+        s == "flac24bit" || s == "hires" || s.contains("hi-res") || s.contains("hires") || s.contains("24bit") -> "hires"
+        s == "flac" || s.contains("flac") || s.contains("无损") -> "flac"
+        s == "320k" || s.contains("320") || s.contains("高品") -> "320k"
+        s == "128k" || s.contains("128") || s.contains("标准") -> "128k"
+        else -> s
+    }
+}
+
+internal fun formatQualityKeyLabel(rawKey: String): String {
+    return when (normalizeQualityKey(rawKey)) {
+        "master" -> "母带"
+        "atmos_plus" -> "全景声+"
+        "atmos" -> "全景声"
+        "hires" -> "Hi-Res"
+        "flac" -> "FLAC"
+        "320k" -> "320K"
+        "128k" -> "128K"
+        else -> rawKey.trim().uppercase()
+    }
+}
+
+internal fun extractRouteQualityKey(routeName: String): String? {
+    val s = routeName.trim().lowercase()
+    return when {
+        s.contains("母带") || s.contains("master") -> "master"
+        s.contains("全景声+") || s.contains("atmos_plus") -> "atmos_plus"
+        s.contains("全景声") || s.contains("atmos") -> "atmos"
+        s.contains("hi-res") || s.contains("hires") || s.contains("flac24") -> "hires"
+        s.contains("flac") || s.contains("无损") -> "flac"
+        s.contains("320k") || s.contains("320") || s.contains("高品") -> "320k"
+        s.contains("128k") || s.contains("128") || s.contains("标准") -> "128k"
+        else -> null
+    }
+}
 
 private fun normalizeMusicCoverUrl(raw: String): String {
     var u = raw.trim()
@@ -138,7 +186,22 @@ private fun parseLxPlayMetadata(rawUrl: String, fallbackTitle: String, fallbackC
             val singer = info.optString("singer").ifBlank { info.optString("artist") }
             val album = info.optString("albumName").ifBlank { info.optString("album") }
             val pic = normalizeMusicCoverUrl(info.optString("pic").ifBlank { fallbackCover })
-            val quality = spec.optString("quality").uppercase().ifBlank { routeName }
+            val rawQ = spec.optString("quality").trim()
+            val qKey = normalizeQualityKey(rawQ.ifBlank { routeName })
+            val quality = formatQualityKeyLabel(qKey).ifBlank { routeName }
+            val supportedSet = LinkedHashSet<String>()
+            val typesObj = info.optJSONObject("_types")
+            if (typesObj != null) {
+                val tk = typesObj.keys()
+                while (tk.hasNext()) {
+                    val k = tk.next()
+                    val v = typesObj.opt(k)
+                    if (v != null && v != JSONObject.NULL) {
+                        val nk = normalizeQualityKey(k)
+                        if (nk.isNotBlank()) supportedSet.add(nk)
+                    }
+                }
+            }
             val platform = spec.optString("source").ifBlank { info.optString("source") }
             val songId = info.optString("songmid").ifBlank { info.optString("id") }
             return ParsedLxMeta(
@@ -147,6 +210,8 @@ private fun parseLxPlayMetadata(rawUrl: String, fallbackTitle: String, fallbackC
                 album = album,
                 coverUrl = pic,
                 quality = quality,
+                qualityKey = qKey,
+                supportedQualities = supportedSet,
                 platform = platform,
                 songId = songId
             )
@@ -464,9 +529,125 @@ object MusicPlaybackManager {
     private var coverBitmapUrl: String = ""
     @Volatile
     private var forceAudioMode: Boolean = false
+    @Volatile
+    private var currentResolvedUrl: String = ""
+    @Volatile
+    private var currentRequestedQualityKey: String = ""
+    @Volatile
+    private var currentActualQualityKey: String = "" 
 
     internal var onServiceUpdate: (() -> Unit)? = null
 
+    @OptIn(UnstableApi::class)
+    private fun syncRealAudioQualityFromPlayer(player: ExoPlayer) {
+        val fmt: Format? = player.audioFormat ?: run {
+            var found: Format? = null
+            for (g in player.currentTracks.groups) {
+                if (g.type == C.TRACK_TYPE_AUDIO && g.isSelected) {
+                    for (i in 0 until g.length) {
+                        if (g.isTrackSelected(i)) {
+                            found = g.getTrackFormat(i)
+                            break
+                        }
+                    }
+                }
+                if (found != null) break
+            }
+            found
+        }
+        val urlClean = currentResolvedUrl.lowercase().substringBefore('?').substringBefore('#')
+        val urlExt = urlClean.substringAfterLast('.', "")
+        val mime = (fmt?.sampleMimeType ?: "").lowercase()
+        val sampleRate = fmt?.sampleRate ?: Format.NO_VALUE
+        val rawBitrate = fmt?.bitrate ?: Format.NO_VALUE
+        val avgBitrate = fmt?.averageBitrate ?: Format.NO_VALUE
+        val bitrate = if (rawBitrate > 0) rawBitrate else avgBitrate
+        val pcmEnc = fmt?.pcmEncoding ?: Format.NO_VALUE
+        val bitDepth = when (pcmEnc) {
+            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 32
+            C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
+            C.ENCODING_PCM_16BIT, C.ENCODING_PCM_16BIT_BIG_ENDIAN -> 16
+            else -> 0
+        }
+
+        val isLossless = mime.contains("flac") || mime.contains("alac") || mime.contains("wav") ||
+            mime.contains("pcm") || urlExt == "flac" || urlExt == "wav" || urlExt == "ape"
+        val isLossy = mime.contains("mpeg") || mime.contains("mp4a") || mime.contains("aac") ||
+            mime.contains("opus") || mime.contains("vorbis") ||
+            urlExt == "mp3" || urlExt == "m4a" || urlExt == "aac" || urlExt == "ogg" || urlExt == "opus"
+
+        if (!isLossless && !isLossy) return
+
+        val fallbackKey = currentActualQualityKey.ifBlank { currentRequestedQualityKey }
+        val newLabel: String
+        val detectedKey: String
+        if (isLossless) {
+            val isHiRes = sampleRate > 48_000 || bitDepth >= 24
+            detectedKey = when {
+                fallbackKey == "master" && isHiRes -> "master"
+                isHiRes -> "hires"
+                else -> "flac"
+            }
+            val baseTag = when (detectedKey) {
+                "master" -> "母带"
+                "hires" -> "Hi-Res"
+                else -> "FLAC"
+            }
+            val srStr = when {
+                sampleRate <= 0 -> ""
+                sampleRate % 1000 == 0 -> "${sampleRate / 1000}kHz"
+                else -> String.format("%.1fkHz", sampleRate / 1000.0)
+            }
+            val bdStr = if (bitDepth > 0) "${bitDepth}bit" else ""
+            val specStr = listOf(srStr, bdStr).filter { it.isNotBlank() }.joinToString("/")
+            newLabel = if (specStr.isNotBlank()) "$baseTag · $specStr" else baseTag
+        } else {
+            val codec = when {
+                mime.contains("mpeg") || urlExt == "mp3" -> "MP3"
+                mime.contains("mp4a") || mime.contains("aac") || urlExt == "m4a" || urlExt == "aac" -> "AAC"
+                mime.contains("opus") || urlExt == "opus" -> "OPUS"
+                mime.contains("vorbis") || urlExt == "ogg" -> "OGG"
+                else -> "音频"
+            }
+            val kbps = if (bitrate > 0) {
+                ((bitrate + 500) / 1000)
+            } else {
+                when (fallbackKey) {
+                    "320k" -> 320
+                    "128k" -> 128
+                    else -> 0
+                }
+            }
+            detectedKey = if (kbps >= 256) "320k" else "128k"
+            newLabel = if (kbps > 0) "$codec ${kbps}K" else codec
+        }
+
+        currentActualQualityKey = detectedKey
+        _state.update { st ->
+            val extraUnavailable = LinkedHashSet<String>(st.unavailableQualityKeys)
+            // If a lossless request actually decoded as lossy, mark higher tiers unavailable for this track
+            if (isLossy && currentRequestedQualityKey in setOf("master", "atmos_plus", "atmos", "hires", "flac")) {
+                extraUnavailable.add(currentRequestedQualityKey)
+                if (currentRequestedQualityKey == "master") extraUnavailable.addAll(listOf("hires", "flac"))
+                if (currentRequestedQualityKey == "hires") extraUnavailable.add("flac")
+            }
+            val syncedSession = st.session?.let { sess ->
+                val matched = sess.routes.firstOrNull { extractRouteQualityKey(it.name) == detectedKey }
+                if (matched != null && matched.name != sess.routeName) {
+                    sess.copy(routeName = matched.name)
+                } else sess
+            }
+            st.copy(
+                session = syncedSession,
+                qualityLabel = newLabel,
+                actualQualityKey = detectedKey,
+                unavailableQualityKeys = extraUnavailable
+            )
+        }
+        onServiceUpdate?.invoke()
+    }
+
+    @OptIn(UnstableApi::class)
     private fun ensurePlayer(context: Context): ExoPlayer {
         val ctx = context.applicationContext
         appContext = ctx
@@ -489,10 +670,15 @@ object MusicPlaybackManager {
                 if (playbackState == Player.STATE_READY) {
                     val dur = player.duration.coerceAtLeast(0L)
                     _state.update { it.copy(durationMs = dur, isResolving = false, errorMsg = null) }
+                    syncRealAudioQualityFromPlayer(player)
                     onServiceUpdate?.invoke()
                 } else if (playbackState == Player.STATE_ENDED) {
                     handleTrackEnded()
                 }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                syncRealAudioQualityFromPlayer(player)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -593,6 +779,15 @@ object MusicPlaybackManager {
         val rawTitle = ep?.name?.ifBlank { session.title } ?: session.title
         val meta = parseLxPlayMetadata(rawUrl, rawTitle, session.poster, session.routeName)
 
+        val prevState = _state.value
+        val sameTrack = prevState.active &&
+            prevState.currentIndex == safeIdx &&
+            prevState.session?.vodId == session.vodId &&
+            prevState.trackTitle == meta.title
+        currentResolvedUrl = ""
+        currentRequestedQualityKey = meta.qualityKey
+        currentActualQualityKey = meta.qualityKey
+
         _state.update {
             it.copy(
                 active = true,
@@ -603,6 +798,9 @@ object MusicPlaybackManager {
                 album = meta.album,
                 coverUrl = meta.coverUrl,
                 qualityLabel = meta.quality,
+                actualQualityKey = meta.qualityKey,
+                unavailableQualityKeys = if (sameTrack) prevState.unavailableQualityKeys else emptySet(),
+                trackSupportedQualityKeys = meta.supportedQualities,
                 isResolving = true,
                 positionMs = 0L,
                 durationMs = 0L,
@@ -674,6 +872,51 @@ object MusicPlaybackManager {
                         }
                     }
                 }
+
+                var resolvedActualQ = ""
+                var resolvedFailedRaw = ""
+                val headerIter = headers.entries.iterator()
+                while (headerIter.hasNext()) {
+                    val entry = headerIter.next()
+                    when (entry.key.lowercase()) {
+                        "x-solis-actual-quality" -> {
+                            resolvedActualQ = entry.value.trim()
+                            headerIter.remove()
+                        }
+                        "x-solis-requested-quality" -> {
+                            headerIter.remove()
+                        }
+                        "x-solis-failed-qualities" -> {
+                            resolvedFailedRaw = entry.value.trim()
+                            headerIter.remove()
+                        }
+                    }
+                }
+                if (resolvedActualQ.isNotBlank() || resolvedFailedRaw.isNotBlank()) {
+                    val normActual = normalizeQualityKey(resolvedActualQ)
+                    val failedSet = resolvedFailedRaw.split(",")
+                        .map { normalizeQualityKey(it) }
+                        .filter { it.isNotBlank() && it != normActual }
+                        .toSet()
+                    if (normActual.isNotBlank()) {
+                        currentActualQualityKey = normActual
+                    }
+                    _state.update { st ->
+                        val nextSession = if (normActual.isNotBlank() && st.session != null) {
+                            val matched = st.session.routes.firstOrNull { extractRouteQualityKey(it.name) == normActual }
+                            if (matched != null && matched.name != st.session.routeName) {
+                                st.session.copy(routeName = matched.name)
+                            } else st.session
+                        } else st.session
+                        st.copy(
+                            session = nextSession,
+                            qualityLabel = if (normActual.isNotBlank()) formatQualityKeyLabel(normActual) else st.qualityLabel,
+                            actualQualityKey = normActual.ifBlank { st.actualQualityKey },
+                            unavailableQualityKeys = st.unavailableQualityKeys + failedSet
+                        )
+                    }
+                }
+                currentResolvedUrl = playUrl
 
                 if (!playUrl.startsWith("http://", ignoreCase = true) && !playUrl.startsWith("https://", ignoreCase = true)) {
                     _state.update { it.copy(isResolving = false, errorMsg = "未能解析到有效的音频播放地址") }

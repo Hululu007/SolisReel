@@ -306,8 +306,14 @@
     }
     return list.slice(0, maxTotal).map((item) => {
       const hash = String(item.hash || '').trim();
-      const h320 = String(item['320hash'] || hash).trim();
-      const hSq = String(item.sqhash || h320 || hash).trim();
+      const raw320 = String(item['320hash'] || '').trim();
+      const rawSq = String(item.sqhash || '').trim();
+      const rawHires = String(item.hireshash || item.hash_high || '').trim();
+      const kgTypes = {};
+      if (hash) kgTypes['128k'] = { hash };
+      if (raw320) kgTypes['320k'] = { hash: raw320 };
+      if (rawSq) kgTypes['flac'] = { hash: rawSq };
+      if (rawHires) { kgTypes['flac24bit'] = { hash: rawHires }; kgTypes['hires'] = { hash: rawHires }; }
       const filename = String(item.filename || '');
       const parts = filename.includes(' - ') ? filename.split(' - ') : [item.singername || '', item.songname || filename];
       const singer = String(item.singername || parts[0] || '').trim();
@@ -321,7 +327,7 @@
         id: hash,
         hash,
         albumId: String(item.album_id || ''),
-        _types: { '128k': { hash }, '320k': { hash: h320 }, flac: { hash: hSq }, hires: { hash: hSq } },
+        _types: kgTypes,
         name,
         singer,
         albumName: String(item.remark || '').trim(),
@@ -338,8 +344,14 @@
     const list = (json && json.data && json.data.info) || [];
     return list.slice(0, limit).map((item) => {
       const hash = String(item.hash || '').trim();
-      const h320 = String(item['320hash'] || hash).trim();
-      const hSq = String(item.sqhash || h320 || hash).trim();
+      const raw320 = String(item['320hash'] || '').trim();
+      const rawSq = String(item.sqhash || '').trim();
+      const rawHires = String(item.hireshash || item.hash_high || '').trim();
+      const kgTypes = {};
+      if (hash) kgTypes['128k'] = { hash };
+      if (raw320) kgTypes['320k'] = { hash: raw320 };
+      if (rawSq) kgTypes['flac'] = { hash: rawSq };
+      if (rawHires) { kgTypes['flac24bit'] = { hash: rawHires }; kgTypes['hires'] = { hash: rawHires }; }
       const secs = Number(item.duration || 0);
       const interval = secs > 0 ? String(Math.floor(secs / 60)).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0') : '';
       return {
@@ -347,7 +359,7 @@
         id: hash,
         hash,
         albumId: String(item.album_id || ''),
-        _types: { '128k': { hash }, '320k': { hash: h320 }, flac: { hash: hSq }, hires: { hash: hSq } },
+        _types: kgTypes,
         name: String(item.songname || item.songname_original || '').trim(),
         singer: String(item.singername || '').trim(),
         albumName: String(item.album_name || '').trim(),
@@ -886,19 +898,34 @@
 
     const QUALITY_LABELS = {
       master: '母带无损',
+      atmos_plus: '全景声+',
+      atmos: '全景声',
+      flac24bit: 'Hi-Res无损音质',
       hires: 'Hi-Res无损音质',
       flac: 'FLAC无损音质',
       '320k': '320K高品音质',
       '128k': '128K标准音质',
     };
+    const QUALITY_RANK = ['master', 'atmos_plus', 'atmos', 'flac24bit', 'hires', 'flac', '320k', '128k'];
 
     const getAvailableQualities = (plat) => {
       const realKey = (plat === 'qs' && qishuiSourceKey) ? qishuiSourceKey : plat;
-      const raw = (initedSources && initedSources[realKey] && initedSources[realKey].qualitys) ||
-        (initedSources && initedSources.wy && initedSources.wy.qualitys) ||
-        ['flac', '320k', '128k'];
-      const pref = ['hires', 'flac', '320k', '128k'];
-      const list = pref.filter((q) => raw.includes(q));
+      const platObj = initedSources && initedSources[realKey];
+      const raw = (platObj && Array.isArray(platObj.qualitys) && platObj.qualitys.length)
+        ? platObj.qualitys
+        : (initedSources && Object.keys(initedSources).length > 0
+            ? []
+            : ['flac', '320k', '128k']);
+      const list = [];
+      let hasHiRes = false;
+      for (const q of QUALITY_RANK) {
+        if (!raw.includes(q)) continue;
+        if (q === 'flac24bit' || q === 'hires') {
+          if (hasHiRes) continue;
+          hasHiRes = true;
+        }
+        list.push(q);
+      }
       return list.length ? list : ['320k', '128k'];
     };
 
@@ -1119,7 +1146,15 @@
         const rawSrc = spec.source || 'wy';
         const src = (rawSrc === 'qs' && qishuiSourceKey) ? qishuiSourceKey : rawSrc;
         const musicInfo = spec.musicInfo || {};
-        const prefOrder = [spec.quality, 'flac', '320k', '128k'].filter((v, i, a) => v && a.indexOf(v) === i);
+        const declared = getAvailableQualities(rawSrc);
+        const reqQ = String(spec.quality || '').trim();
+        const reqIdx = QUALITY_RANK.indexOf(reqQ);
+        const downward = QUALITY_RANK.filter((q, idx) => {
+          if (reqIdx >= 0 && idx < reqIdx) return false;
+          return declared.includes(q) || q === reqQ || q === '320k' || q === '128k';
+        });
+        const prefOrder = [reqQ, ...downward].filter((v, i, a) => v && a.indexOf(v) === i);
+        const failedQualities = [];
         let lastErr = null;
         for (const q of prefOrder) {
           try {
@@ -1129,14 +1164,24 @@
               info: { type: q, musicInfo },
             });
             if (typeof url === 'string' && /^https?:\/\//i.test(url.trim())) {
+              const hdr = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                'X-Solis-Actual-Quality': q,
+                'X-Solis-Requested-Quality': reqQ || q,
+              };
+              if (failedQualities.length > 0) {
+                hdr['X-Solis-Failed-Qualities'] = failedQualities.join(',');
+              }
               return {
                 parse: 0,
                 jx: 0,
                 url: url.trim(),
-                header: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+                header: hdr,
               };
             }
+            failedQualities.push(q);
           } catch (e) {
+            failedQualities.push(q);
             lastErr = e;
           }
         }

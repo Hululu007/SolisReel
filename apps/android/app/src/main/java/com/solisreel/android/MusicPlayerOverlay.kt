@@ -1081,8 +1081,25 @@ fun MusicPlayerScreen(
             }
         }
 
-        val routesForNav = state.session?.routes.orEmpty()
-        val hasQualityBtn = routesForNav.size > 1
+        val availableRoutes = remember(
+            state.session?.routes,
+            state.session?.routeName,
+            state.unavailableQualityKeys,
+            state.trackSupportedQualityKeys
+        ) {
+            val all = state.session?.routes.orEmpty()
+            val curRoute = state.session?.routeName.orEmpty()
+            val filtered = all.filter { r ->
+                val qk = extractRouteQualityKey(r.name)
+                if (qk == null) true
+                else if (r.name == curRoute) true
+                else if (qk in state.unavailableQualityKeys) false
+                else if (state.trackSupportedQualityKeys.isNotEmpty() && qk !in state.trackSupportedQualityKeys) false
+                else true
+            }
+            if (filtered.isNotEmpty()) filtered else all
+        }
+        val hasQualityBtn = availableRoutes.size > 1
         val hasFavRow = currentSavedTrack != null && !(showFullLyrics && isLandscapePlayer)
         val frBack = remember { FocusRequester() }
         val frLyrics = remember { FocusRequester() }
@@ -1213,7 +1230,7 @@ fun MusicPlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
             ) {
-                val routes = state.session?.routes.orEmpty()
+                val routes = availableRoutes
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = Color(0x28F3B848),
@@ -2115,7 +2132,7 @@ fun MusicPlayerScreen(
     }
 
     if (showQualitySheet) {
-        val routes = state.session?.routes.orEmpty()
+        val routes = availableRoutes
         ModalBottomSheet(
             onDismissRequest = { showQualitySheet = false },
             containerColor = Color(0xFF1B1612)
@@ -2125,33 +2142,54 @@ fun MusicPlayerScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "切换音质 / 线路",
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(bottom = 6.dp)
+                    modifier = Modifier.padding(bottom = 4.dp)
                 )
                 routes.forEach { r ->
                     val active = r.name == state.session?.routeName
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(999.dp),
                         color = if (active) Color(0x33F3B848) else Color(0x14FFFFFF),
+                        border = if (active) BorderStroke(1.dp, Color(0x99F3B848)) else BorderStroke(0.8.dp, Color(0x22FFFFFF)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .musicTvFocusable {
+                            .musicTvFocusable(cornerRadius = 999.dp) {
                                 MusicPlaybackManager.switchRoute(r)
                                 showQualitySheet = false
                             }
                     ) {
-                        Text(
-                            text = r.name,
-                            color = if (active) Color(0xFFF5C463) else Color.White,
-                            fontSize = 14.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = r.name,
+                                color = if (active) Color(0xFFF5C463) else Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (active && state.qualityLabel.isNotBlank()) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = state.qualityLabel,
+                                    color = Color(0xFFF5C463),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
