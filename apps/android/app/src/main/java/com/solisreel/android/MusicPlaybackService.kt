@@ -262,59 +262,157 @@ private fun fetchNetEaseDetailAndLyrics(songId: String): MusicVisualsData {
     return MusicVisualsData(coverUrl = cover, album = album, lyrics = lyrics)
 }
 
+private fun fetchKugouLyricsAndMeta(query: String): MusicVisualsData? {
+    val encQ = URLEncoder.encode(query, "UTF-8")
+    val sBody = httpGetUtf8("http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=$encQ&page=1&pagesize=4", null, 4500) ?: return null
+    val song = runCatching { JSONObject(sBody).optJSONObject("data")?.optJSONArray("info")?.optJSONObject(0) }.getOrNull() ?: return null
+    val hash = song.optString("hash").trim()
+    val durMs = song.optLong("duration", 0L) * 1000L
+    val album = song.optString("album_name").trim()
+    val krcBody = httpGetUtf8("http://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=$encQ&duration=$durMs&hash=$hash", null, 4500) ?: return null
+    val cand = runCatching { JSONObject(krcBody).optJSONArray("candidates")?.optJSONObject(0) }.getOrNull() ?: return null
+    val id = cand.optString("id").trim()
+    val key = cand.optString("accesskey").trim()
+    if (id.isBlank() || key.isBlank()) return null
+    val dlBody = httpGetUtf8("http://lyrics.kugou.com/download?ver=1&client=pc&id=$id&accesskey=$key&fmt=lrc&charset=utf8", null, 4500) ?: return null
+    val b64 = runCatching { JSONObject(dlBody).optString("content") }.getOrNull().orEmpty()
+    if (b64.isBlank()) return null
+    val lrcText = runCatching { String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), Charsets.UTF_8) }.getOrNull().orEmpty()
+    val parsed = parseLrcText(lrcText, "")
+    return if (parsed.isNotEmpty()) MusicVisualsData(coverUrl = "", album = album, lyrics = parsed) else null
+}
+
+private fun fetchQqLyricsAndMeta(query: String): MusicVisualsData? {
+    val encQ = URLEncoder.encode(query, "UTF-8")
+    val sBody = httpGetUtf8("https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=4&w=$encQ&format=json", "https://y.qq.com/", 4500) ?: return null
+    val song = runCatching { JSONObject(sBody).optJSONObject("data")?.optJSONObject("song")?.optJSONArray("list")?.optJSONObject(0) }.getOrNull() ?: return null
+    val mid = song.optString("songmid").trim()
+    if (mid.isBlank()) return null
+    val album = song.optString("albumname").trim()
+    val albumMid = song.optString("albummid").trim()
+    val cover = if (albumMid.isNotBlank()) "https://y.gtimg.cn/music/photo_new/T002R500x500M000$albumMid.jpg" else ""
+    val lBody = httpGetUtf8("https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=$mid&format=json&nobase64=1", "https://y.qq.com/", 4500) ?: return null
+    val lJson = runCatching { JSONObject(lBody) }.getOrNull() ?: return null
+    val lrc = lJson.optString("lyric")
+    val trans = lJson.optString("trans")
+    val parsed = parseLrcText(lrc, trans)
+    return if (parsed.isNotEmpty() || cover.isNotBlank()) MusicVisualsData(coverUrl = cover, album = album, lyrics = parsed) else null
+}
+
+private fun fetchKuwoLyricsAndMeta(query: String): MusicVisualsData? {
+    val encQ = URLEncoder.encode(query, "UTF-8")
+    val sBody = httpGetUtf8("http://search.kuwo.cn/r.s?all=$encQ&ft=music&rformat=json&encoding=utf8&rn=4&pn=0&vipver=1&client=kt", null, 4500) ?: return null
+    val rid = Regex("MUSIC_(\\d+)").find(sBody)?.groupValues?.getOrNull(1).orEmpty()
+    if (rid.isBlank()) return null
+    val lBody = httpGetUtf8("http://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=$rid", null, 4500) ?: return null
+    val data = runCatching { JSONObject(lBody).optJSONObject("data") }.getOrNull() ?: return null
+    val info = data.optJSONObject("songinfo")
+    val cover = info?.optString("pic").orEmpty().trim()
+    val album = info?.optString("album").orEmpty().trim()
+    val arr = data.optJSONArray("lrclist") ?: return null
+    val lines = mutableListOf<LyricLine>()
+    for (i in 0 until arr.length()) {
+        val row = arr.optJSONObject(i) ?: continue
+        val text = row.optString("lineLyric").trim()
+        val timeSec = row.optString("time").toDoubleOrNull() ?: continue
+        if (text.isNotBlank()) {
+            lines.add(LyricLine(timeMs = (timeSec * 1000.0).toLong().coerceAtLeast(0L), text = text))
+        }
+    }
+    return if (lines.isNotEmpty() || cover.isNotBlank()) MusicVisualsData(coverUrl = cover, album = album, lyrics = lines.sortedBy { it.timeMs }) else null
+}
+
+private fun fetchMiguLyricsAndMeta(query: String): MusicVisualsData? {
+    val encQ = URLEncoder.encode(query, "UTF-8")
+    val sBody = httpGetUtf8("https://pd.musicapp.migu.cn/MIGUM3.0/v1.0/content/search_all.do?text=$encQ&pageNo=1&pageSize=3&searchSwitch=%7B%22song%22%3A1%7D", null, 4500) ?: return null
+    val arr = runCatching { JSONObject(sBody).optJSONObject("songResultData")?.optJSONArray("result") }.getOrNull() ?: return null
+    for (i in 0 until arr.length()) {
+        val item = arr.optJSONObject(i) ?: continue
+        val lrcUrl = item.optString("lyricUrl").trim()
+        if (!lrcUrl.startsWith("http")) continue
+        val lrcRaw = httpGetUtf8(lrcUrl, null, 4500) ?: continue
+        val parsed = parseLrcText(lrcRaw, "")
+        val imgs = item.optJSONArray("imgItems")
+        val cover = imgs?.optJSONObject((imgs.length() - 1).coerceAtLeast(0))?.optString("img").orEmpty().trim()
+        if (parsed.isNotEmpty()) return MusicVisualsData(coverUrl = cover, album = "", lyrics = parsed)
+    }
+    return null
+}
+
 private fun fetchMusicVisualsSync(meta: ParsedLxMeta): MusicVisualsData {
     var bestCover = ""
     var bestAlbum = ""
     var bestLyrics: List<LyricLine> = emptyList()
 
-    // 1. Direct NetEase ID lookup when platform is wy
-    if (meta.platform.equals("wy", ignoreCase = true) && meta.songId.isNotBlank() && meta.songId.all { it.isDigit() }) {
-        val direct = fetchNetEaseDetailAndLyrics(meta.songId)
-        bestCover = direct.coverUrl
-        bestAlbum = direct.album
-        bestLyrics = direct.lyrics
-        if (bestCover.isNotBlank() && bestLyrics.isNotEmpty()) {
-            return direct
-        }
-    }
-
-    // 2. Universal NetEase search (covers KuGou/QQ/KuWo/MiGu charts & missing covers/lyrics, domestic direct)
     val cleanTitle = meta.title.replace(Regex("""\s*[(\[（【].*?[)\]）】]"""), "").trim().ifBlank { meta.title.trim() }
     val cleanArtist = meta.artist.split("/", "、", ",").firstOrNull()?.trim().orEmpty()
     val query = listOf(cleanArtist, cleanTitle).filter { it.isNotBlank() }.joinToString(" ").trim()
+
+    fun mergeResult(res: MusicVisualsData?) {
+        if (res == null) return
+        if (bestCover.isBlank() && res.coverUrl.isNotBlank()) bestCover = res.coverUrl
+        if (bestAlbum.isBlank() && res.album.isNotBlank()) bestAlbum = res.album
+        if (bestLyrics.isEmpty() && res.lyrics.isNotEmpty()) bestLyrics = res.lyrics
+    }
+
+    // 1. 按当前播放线路平台优先匹配同平台歌词（酷狗/QQ/酷我/网易/咪咕），避免跨平台版本差异导致歌词不同步
+    val plat = meta.platform.lowercase()
+    val order = when (plat) {
+        "kg", "kugou" -> listOf("kg", "qq", "wy", "kw", "mg")
+        "tx", "qq" -> listOf("qq", "kg", "wy", "kw", "mg")
+        "kw", "kuwo" -> listOf("kw", "kg", "qq", "wy", "mg")
+        "mg", "migu" -> listOf("mg", "kg", "qq", "wy", "kw")
+        else -> listOf("wy", "kg", "qq", "kw", "mg")
+    }
+
+    if (plat == "wy" && meta.songId.isNotBlank() && meta.songId.all { it.isDigit() }) {
+        mergeResult(fetchNetEaseDetailAndLyrics(meta.songId))
+        if (bestCover.isNotBlank() && bestLyrics.isNotEmpty()) {
+            return MusicVisualsData(coverUrl = bestCover, album = bestAlbum, lyrics = bestLyrics)
+        }
+    }
+
     if (query.isNotBlank()) {
-        val encodedQ = URLEncoder.encode(query, "UTF-8")
-        httpGetUtf8("https://music.163.com/api/search/get?s=$encodedQ&type=1&limit=6", "https://music.163.com/")?.let { body ->
-            runCatching {
-                val songs = JSONObject(body).optJSONObject("result")?.optJSONArray("songs")
-                if (songs != null && songs.length() > 0) {
-                    var chosenId = ""
-                    val tLower = cleanTitle.lowercase()
-                    val aLower = cleanArtist.lowercase()
-                    for (i in 0 until songs.length()) {
-                        val sObj = songs.optJSONObject(i) ?: continue
-                        val sName = sObj.optString("name").lowercase()
-                        val artArr = sObj.optJSONArray("artists")
-                        val artStr = buildString {
-                            if (artArr != null) {
-                                for (j in 0 until artArr.length()) {
-                                    append(artArr.optJSONObject(j)?.optString("name").orEmpty()).append(' ')
+        for (src in order) {
+            if (bestLyrics.isNotEmpty() && bestCover.isNotBlank()) break
+            when (src) {
+                "kg" -> if (bestLyrics.isEmpty()) mergeResult(fetchKugouLyricsAndMeta(query))
+                "qq" -> mergeResult(fetchQqLyricsAndMeta(query))
+                "kw" -> mergeResult(fetchKuwoLyricsAndMeta(query))
+                "mg" -> mergeResult(fetchMiguLyricsAndMeta(query))
+                "wy" -> {
+                    val encodedQ = URLEncoder.encode(query, "UTF-8")
+                    httpGetUtf8("https://music.163.com/api/search/get?s=$encodedQ&type=1&limit=6", "https://music.163.com/")?.let { body ->
+                        runCatching {
+                            val songs = JSONObject(body).optJSONObject("result")?.optJSONArray("songs")
+                            if (songs != null && songs.length() > 0) {
+                                var chosenId = ""
+                                val tLower = cleanTitle.lowercase()
+                                val aLower = cleanArtist.lowercase()
+                                for (i in 0 until songs.length()) {
+                                    val sObj = songs.optJSONObject(i) ?: continue
+                                    val sName = sObj.optString("name").lowercase()
+                                    val artArr = sObj.optJSONArray("artists")
+                                    val artStr = buildString {
+                                        if (artArr != null) {
+                                            for (j in 0 until artArr.length()) {
+                                                append(artArr.optJSONObject(j)?.optString("name").orEmpty()).append(' ')
+                                            }
+                                        }
+                                    }.lowercase()
+                                    if (tLower.isNotBlank() && sName.contains(tLower) && (aLower.isBlank() || artStr.contains(aLower))) {
+                                        chosenId = sObj.optLong("id", 0L).takeIf { it > 0L }?.toString().orEmpty()
+                                        if (chosenId.isNotBlank()) break
+                                    }
+                                }
+                                if (chosenId.isBlank()) {
+                                    chosenId = songs.optJSONObject(0)?.optLong("id", 0L)?.takeIf { it > 0L }?.toString().orEmpty()
+                                }
+                                if (chosenId.isNotBlank()) {
+                                    mergeResult(fetchNetEaseDetailAndLyrics(chosenId))
                                 }
                             }
-                        }.lowercase()
-                        if (tLower.isNotBlank() && sName.contains(tLower) && (aLower.isBlank() || artStr.contains(aLower))) {
-                            chosenId = sObj.optLong("id", 0L).takeIf { it > 0L }?.toString().orEmpty()
-                            if (chosenId.isNotBlank()) break
                         }
-                    }
-                    if (chosenId.isBlank()) {
-                        chosenId = songs.optJSONObject(0)?.optLong("id", 0L)?.takeIf { it > 0L }?.toString().orEmpty()
-                    }
-                    if (chosenId.isNotBlank()) {
-                        val found = fetchNetEaseDetailAndLyrics(chosenId)
-                        if (bestCover.isBlank() && found.coverUrl.isNotBlank()) bestCover = found.coverUrl
-                        if (bestAlbum.isBlank() && found.album.isNotBlank()) bestAlbum = found.album
-                        if (bestLyrics.isEmpty() && found.lyrics.isNotEmpty()) bestLyrics = found.lyrics
                     }
                 }
             }

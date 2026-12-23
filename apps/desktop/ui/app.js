@@ -6807,31 +6807,55 @@ function enterMusicVisualMode(req) {
   const badgeEl = $('music-song-badge');
   if (titleEl) titleEl.textContent = req.episode_name || req.vod_name || '正在播放音频';
   if (artistEl) artistEl.textContent = req.vod_name || req.source_name || '';
-  if (badgeEl) badgeEl.textContent = '音频模式 · 匹配歌词中';
+  if (badgeEl) badgeEl.textContent = '音频模式 · 全线路匹配歌词中';
   setMusicPoster(req.vod_pic || '');
-  renderMusicLyrics([], '正在匹配专辑海报与同步歌词...');
+  renderMusicLyrics([], '正在全平台匹配专辑海报与同步歌词...');
+  state.musicLyricAlternatives = [];
+  state.musicLyricAltIdx = 0;
+  state.musicMatchedDuration = 0;
+  state.musicDurationRefetched = false;
 
+  const applyMusicVisualResult = (res) => {
+    if (!res) return;
+    if (titleEl && res.song_name) titleEl.textContent = res.song_name;
+    if (artistEl) {
+      const meta = [res.artist, res.album].filter(Boolean).join(' · ');
+      artistEl.textContent = meta || req.vod_name || '';
+    }
+    if (res.poster_url) setMusicPoster(res.poster_url);
+    const alts = Array.isArray(res.alternatives) ? res.alternatives : [];
+    state.musicLyricAlternatives = alts;
+    state.musicLyricAltIdx = 0;
+    state.musicMatchedDuration = Number(res.matched_duration_secs || 0);
+    const srcLabel = res.source_label || (res.source === 'netease' ? '网易云歌词' : '同步歌词');
+    if (badgeEl) {
+      if (res.lyrics && res.lyrics.length) {
+        badgeEl.textContent = alts.length > 1
+          ? `音频模式 · ${srcLabel} ⇄ (${alts.length}源)`
+          : `音频模式 · ${srcLabel}`;
+        badgeEl.title = alts.length > 1 ? '点击切换其他平台歌词源（酷狗/QQ/酷我/网易/咪咕）' : srcLabel;
+        badgeEl.style.cursor = alts.length > 1 ? 'pointer' : '';
+      } else {
+        badgeEl.textContent = '音频模式 · 纯音乐';
+        badgeEl.title = '';
+        badgeEl.style.cursor = '';
+      }
+    }
+    renderMusicLyrics(res.lyrics || []);
+  };
+
+  state._applyMusicVisualResult = applyMusicVisualResult;
   const fetchSeq = (state.musicFetchSeq = (state.musicFetchSeq || 0) + 1);
   invoke('player_fetch_music_visuals', {
     vodName: req.vod_name || '',
     episodeName: req.episode_name || '',
     fallbackPoster: req.vod_pic || '',
+    routeName: req.route_name || '',
+    durationSecs: 0,
   })
     .then((res) => {
       if (fetchSeq !== state.musicFetchSeq || !state.audioVisualMode || !res) return;
-      if (titleEl && res.song_name) titleEl.textContent = res.song_name;
-      if (artistEl) {
-        const meta = [res.artist, res.album].filter(Boolean).join(' · ');
-        artistEl.textContent = meta || req.vod_name || '';
-      }
-      if (res.poster_url) setMusicPoster(res.poster_url);
-      if (badgeEl) {
-        badgeEl.textContent =
-          res.lyrics && res.lyrics.length
-            ? `音频模式 · ${res.source === 'netease' ? '网易云歌词' : '同步歌词'}`
-            : '音频模式 · 纯音乐';
-      }
-      renderMusicLyrics(res.lyrics || []);
+      applyMusicVisualResult(res);
     })
     .catch(() => {
       if (fetchSeq !== state.musicFetchSeq || !state.audioVisualMode) return;
@@ -6894,6 +6918,33 @@ function updateMusicVisualFromTelemetry(t) {
     iconPlay.classList.toggle('hidden', !Boolean(t.paused));
   }
 
+  // 当拿到真实音频时长后，若初始歌词缺失或匹配版本时长偏差超过 8 秒，自动按真实时长全线路精准重匹配一次
+  const realDur = Number(t.duration || 0);
+  if (
+    realDur > 15 &&
+    !state.musicDurationRefetched &&
+    req &&
+    ((!state.musicLyrics || !state.musicLyrics.length) ||
+      (state.musicMatchedDuration > 5 && Math.abs(state.musicMatchedDuration - realDur) > 8))
+  ) {
+    state.musicDurationRefetched = true;
+    const seq = state.musicFetchSeq;
+    invoke('player_fetch_music_visuals', {
+      vodName: req.vod_name || '',
+      episodeName: req.episode_name || '',
+      fallbackPoster: req.vod_pic || '',
+      routeName: req.route_name || '',
+      durationSecs: realDur,
+    })
+      .then((res) => {
+        if (seq !== state.musicFetchSeq || !state.audioVisualMode || !res) return;
+        if (res.lyrics && res.lyrics.length && typeof state._applyMusicVisualResult === 'function') {
+          state._applyMusicVisualResult(res);
+        }
+      })
+      .catch(() => {});
+  }
+
   const lyrics = state.musicLyrics;
   if (!lyrics || !lyrics.length) return;
   const pos = Number(t.time_pos || 0) + 0.15;
@@ -6941,6 +6992,25 @@ function updateMusicVisualFromTelemetry(t) {
     if (typeof playDesktopMusicAdjacent === 'function') playDesktopMusicAdjacent(1, false);
     else if (typeof playNextEpisode === 'function') playNextEpisode();
     else $('btn-next-ep')?.click();
+  });
+  $('music-song-badge')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const alts = Array.isArray(state.musicLyricAlternatives) ? state.musicLyricAlternatives : [];
+    if (alts.length <= 1) return;
+    const nextIdx = ((state.musicLyricAltIdx || 0) + 1) % alts.length;
+    state.musicLyricAltIdx = nextIdx;
+    const chosen = alts[nextIdx];
+    if (!chosen) return;
+    const badgeEl = $('music-song-badge');
+    const lbl = chosen.source_label || chosen.source || '同步歌词';
+    if (badgeEl) {
+      badgeEl.textContent = `音频模式 · ${lbl} ⇄ (${nextIdx + 1}/${alts.length})`;
+    }
+    state.musicMatchedDuration = Number(chosen.duration_secs || 0);
+    renderMusicLyrics(chosen.lyrics || []);
+    if (typeof showToast === 'function') {
+      showToast(`已切换歌词源：${lbl} (${nextIdx + 1}/${alts.length})`, 1800);
+    }
   });
 })();
 

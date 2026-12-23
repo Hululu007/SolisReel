@@ -619,13 +619,32 @@ pub struct LyricLine {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MusicLyricAlternative {
+    pub source: String,
+    pub source_label: String,
+    pub song_name: String,
+    pub artist: String,
+    pub album: String,
+    pub poster_url: String,
+    pub duration_secs: f64,
+    pub score: i32,
+    pub lyrics: Vec<LyricLine>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MusicVisualResult {
     pub song_name: String,
     pub artist: String,
     pub album: String,
     pub poster_url: String,
     pub source: String,
+    #[serde(default)]
+    pub source_label: String,
+    #[serde(default)]
+    pub matched_duration_secs: f64,
     pub lyrics: Vec<LyricLine>,
+    #[serde(default)]
+    pub alternatives: Vec<MusicLyricAlternative>,
 }
 
 fn clean_music_token(raw: &str) -> String {
@@ -732,9 +751,16 @@ pub fn extract_song_and_artist(vod_name: &str, episode_name: &str) -> (String, S
 }
 
 fn parse_lrc_timestamp(tag: &str) -> Option<f64> {
-    let (min_s, sec_s) = tag.split_once(':')?;
+    let trimmed = tag.trim();
+    let (min_s, rest) = trimmed.split_once(':')?;
     let mins: f64 = min_s.trim().parse().ok()?;
-    let secs: f64 = sec_s.trim().parse().ok()?;
+    // 兼容 [mm:ss.xxx] 与 [mm:ss:xx] 两种毫秒分隔符
+    let normalized_sec = if let Some((s, frac)) = rest.split_once(':') {
+        format!("{}.{}", s.trim(), frac.trim())
+    } else {
+        rest.trim().to_string()
+    };
+    let secs: f64 = normalized_sec.parse().ok()?;
     if mins < 0.0 || secs < 0.0 || secs >= 60.0 {
         return None;
     }
@@ -743,13 +769,21 @@ fn parse_lrc_timestamp(tag: &str) -> Option<f64> {
 
 fn parse_single_lrc(raw: &str) -> Vec<(f64, String)> {
     let mut rows = Vec::new();
+    let mut offset_secs = 0.0f64;
     for line in raw.lines() {
-        let mut rest = line.trim();
+        let mut rest = line.trim().trim_start_matches('\u{feff}');
         let mut times = Vec::new();
         while rest.starts_with('[') {
             let Some(end) = rest.find(']') else { break };
             let tag = &rest[1..end];
-            if let Some(t) = parse_lrc_timestamp(tag) {
+            if let Some(off_val) = tag
+                .strip_prefix("offset:")
+                .or_else(|| tag.strip_prefix("OFFSET:"))
+            {
+                if let Ok(ms) = off_val.trim().parse::<f64>() {
+                    offset_secs = ms / 1000.0;
+                }
+            } else if let Some(t) = parse_lrc_timestamp(tag) {
                 times.push(t);
             }
             rest = rest[end + 1..].trim_start();
@@ -759,7 +793,7 @@ fn parse_single_lrc(raw: &str) -> Vec<(f64, String)> {
             continue;
         }
         for t in times {
-            rows.push((t, text.to_string()));
+            rows.push(((t + offset_secs).max(0.0), text.to_string()));
         }
     }
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -790,12 +824,864 @@ pub fn parse_lrc_lines(lrc_raw: &str, tlyric_raw: Option<&str>) -> Vec<LyricLine
         .collect()
 }
 
-/// 自动匹配音频曲目的高清专辑封面与逐句 LRC 歌词（网易云公开 API 优先，LrcLib 兜底）
+fn decode_base64_utf8(input: &str) -> Option<String> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' | b'-' => Some(62),
+            b'/' | b'_' => Some(63),
+            _ => None,
+        }
+    }
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    let mut out = Vec::with_capacity((clean.len() * 3) / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in clean {
+        if b == b'=' {
+            break;
+        }
+        let v = val(b)?;
+        buf = (buf << 6) | (v as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn detect_preferred_music_platform(route_name: &str, vod_name: &str) -> &'static str {
+    let combined = format!("{route_name} {vod_name}").to_ascii_lowercase();
+    if combined.contains("酷狗") || combined.contains("kugou") || combined.contains("kg") {
+        "kugou"
+    } else if combined.contains("酷我") || combined.contains("kuwo") || combined.contains("kw") {
+        "kuwo"
+    } else if combined.contains("企鹅") || combined.contains("qq") || combined.contains("tx") {
+        "qq"
+    } else if combined.contains("咪咕") || combined.contains("migu") || combined.contains("mg") {
+        "migu"
+    } else if combined.contains("网易") || combined.contains("netease") || combined.contains("wy") {
+        "netease"
+    } else {
+        ""
+    }
+}
+
+fn music_source_label(source: &str) -> &'static str {
+    match source {
+        "kugou" => "酷狗歌词",
+        "qq" => "QQ音乐歌词",
+        "kuwo" => "酷我歌词",
+        "netease" => "网易云歌词",
+        "migu" => "咪咕歌词",
+        "lrclib" => "LrcLib歌词",
+        _ => "同步歌词",
+    }
+}
+
+fn has_variant_keyword(s: &str, kw: &str) -> bool {
+    s.to_ascii_lowercase().contains(kw)
+}
+
+fn score_music_candidate(
+    target_song: &str,
+    target_artist: &str,
+    target_duration_secs: f64,
+    preferred_platform: &str,
+    cand_platform: &str,
+    cand_song: &str,
+    cand_artist: &str,
+    cand_duration_secs: f64,
+    lyric_count: usize,
+    has_translation: bool,
+) -> i32 {
+    let mut score = 0i32;
+    let ts = target_song.trim().to_ascii_lowercase();
+    let ta = target_artist.trim().to_ascii_lowercase();
+    let cs = cand_song.trim().to_ascii_lowercase();
+    let ca = cand_artist.trim().to_ascii_lowercase();
+
+    if !ts.is_empty() && !cs.is_empty() {
+        if cs == ts {
+            score += 45;
+        } else if cs.contains(&ts) || ts.contains(&cs) {
+            score += 28;
+        }
+    }
+    if !ta.is_empty() && !ca.is_empty() {
+        let first_ta = ta.split(&['/', '、', ',', '&'][..]).next().unwrap_or(&ta).trim();
+        if ca == ta || (!first_ta.is_empty() && ca.contains(first_ta)) || ta.contains(&ca) {
+            score += 32;
+        } else {
+            score -= 18;
+        }
+    }
+
+    // 版本一致性校验（防止原唱匹配到 Live / DJ / 伴奏导致时间轴错位）
+    for kw in ["live", "dj", "伴奏", "纯音乐", "翻唱", "remix", "现场"] {
+        let want = has_variant_keyword(&ts, kw);
+        let got = has_variant_keyword(&cs, kw);
+        if want && got {
+            score += 18;
+        } else if !want && got {
+            score -= 26;
+        }
+    }
+
+    // 同平台线路优先（同平台歌词时间轴与该线路音频前奏/剪辑最一致）
+    if !preferred_platform.is_empty() && preferred_platform == cand_platform {
+        score += 26;
+    }
+
+    // 时长精准匹配（解决不同版本前奏/时长差异导致歌词不同步）
+    if target_duration_secs > 5.0 && cand_duration_secs > 5.0 {
+        let diff = (target_duration_secs - cand_duration_secs).abs();
+        if diff <= 1.8 {
+            score += 46;
+        } else if diff <= 4.0 {
+            score += 28;
+        } else if diff <= 8.0 {
+            score += 8;
+        } else if diff > 15.0 {
+            score -= 36;
+        } else {
+            score -= 14;
+        }
+    }
+
+    if lyric_count >= 12 {
+        score += 14;
+    } else if lyric_count >= 4 {
+        score += 8;
+    } else {
+        score -= 20;
+    }
+    if has_translation {
+        score += 4;
+    }
+    score
+}
+
+async fn fetch_kugou_alternative(
+    client: &Client,
+    query: &str,
+    song_name: &str,
+    artist: &str,
+    target_duration_secs: f64,
+    preferred_platform: &str,
+) -> Option<MusicLyricAlternative> {
+    let encoded_q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let search_url = format!(
+        "http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword={encoded_q}&page=1&pagesize=5"
+    );
+    let resp = client
+        .get(&search_url)
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?;
+    let json = resp.json::<serde_json::Value>().await.ok()?;
+    let infos = json
+        .get("data")
+        .and_then(|d| d.get("info"))
+        .and_then(|v| v.as_array())?;
+
+    let best_song = infos.iter().max_by_key(|item| {
+        let s = item.get("songname").and_then(|v| v.as_str()).unwrap_or("");
+        let a = item.get("singername").and_then(|v| v.as_str()).unwrap_or("");
+        let dur = item.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        score_music_candidate(
+            song_name,
+            artist,
+            target_duration_secs,
+            preferred_platform,
+            "kugou",
+            s,
+            a,
+            dur,
+            15,
+            false,
+        )
+    })?;
+
+    let hash = best_song.get("hash").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let dur_secs = best_song.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let cand_song = best_song.get("songname").and_then(|v| v.as_str()).unwrap_or(song_name).trim();
+    let cand_artist = best_song.get("singername").and_then(|v| v.as_str()).unwrap_or(artist).trim();
+    let cand_album = best_song.get("album_name").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let dur_ms = if target_duration_secs > 5.0 {
+        (target_duration_secs * 1000.0) as i64
+    } else {
+        (dur_secs * 1000.0) as i64
+    };
+
+    let krc_search = format!(
+        "http://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword={encoded_q}&duration={dur_ms}&hash={hash}"
+    );
+    let krc_resp = client
+        .get(&krc_search)
+        .header("User-Agent", "Mozilla/5.0")
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?;
+    let krc_json = krc_resp.json::<serde_json::Value>().await.ok()?;
+    let cands = krc_json.get("candidates").and_then(|v| v.as_array())?;
+    let cand = cands
+        .iter()
+        .max_by_key(|c| {
+            let cdur = c.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0) / 1000.0;
+            let base_score = c.get("score").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            let dur_bonus = if target_duration_secs > 5.0 && cdur > 5.0 {
+                let diff = (target_duration_secs - cdur).abs();
+                if diff <= 2.0 { 40 } else if diff <= 5.0 { 20 } else { -(diff as i32) }
+            } else {
+                0
+            };
+            base_score + dur_bonus
+        })?;
+
+    let id = cand.get("id").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let accesskey = cand.get("accesskey").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if id.is_empty() || accesskey.is_empty() {
+        return None;
+    }
+    let dl_url = format!(
+        "http://lyrics.kugou.com/download?ver=1&client=pc&id={id}&accesskey={accesskey}&fmt=lrc&charset=utf8"
+    );
+    let dl_resp = client
+        .get(&dl_url)
+        .header("User-Agent", "Mozilla/5.0")
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?;
+    let dl_json = dl_resp.json::<serde_json::Value>().await.ok()?;
+    let content_b64 = dl_json.get("content").and_then(|v| v.as_str())?;
+    let lrc_text = decode_base64_utf8(content_b64)?;
+    let lyrics = parse_lrc_lines(&lrc_text, None);
+    if lyrics.is_empty() {
+        return None;
+    }
+    let final_dur = cand
+        .get("duration")
+        .and_then(|v| v.as_f64())
+        .map(|ms| ms / 1000.0)
+        .filter(|d| *d > 5.0)
+        .unwrap_or(dur_secs);
+    let score = score_music_candidate(
+        song_name,
+        artist,
+        target_duration_secs,
+        preferred_platform,
+        "kugou",
+        cand_song,
+        cand_artist,
+        final_dur,
+        lyrics.len(),
+        false,
+    );
+    Some(MusicLyricAlternative {
+        source: "kugou".to_string(),
+        source_label: music_source_label("kugou").to_string(),
+        song_name: cand_song.to_string(),
+        artist: cand_artist.to_string(),
+        album: cand_album.to_string(),
+        poster_url: String::new(),
+        duration_secs: final_dur,
+        score,
+        lyrics,
+    })
+}
+
+async fn fetch_qq_alternative(
+    client: &Client,
+    query: &str,
+    song_name: &str,
+    artist: &str,
+    target_duration_secs: f64,
+    preferred_platform: &str,
+) -> Option<MusicLyricAlternative> {
+    let encoded_q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let search_url = format!(
+        "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=5&w={encoded_q}&format=json"
+    );
+    let resp = client
+        .get(&search_url)
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+        .header("Referer", "https://y.qq.com/")
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?;
+    let json = resp.json::<serde_json::Value>().await.ok()?;
+    let list = json
+        .get("data")
+        .and_then(|d| d.get("song"))
+        .and_then(|s| s.get("list"))
+        .and_then(|v| v.as_array())?;
+
+    let best_song = list.iter().max_by_key(|item| {
+        let s = item.get("songname").and_then(|v| v.as_str()).unwrap_or("");
+        let a: String = item
+            .get("singer")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.get("name").and_then(|n| n.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            })
+            .unwrap_or_default();
+        let dur = item.get("interval").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        score_music_candidate(
+            song_name,
+            artist,
+            target_duration_secs,
+            preferred_platform,
+            "qq",
+            s,
+            &a,
+            dur,
+            15,
+            false,
+        )
+    })?;
+
+    let mid = best_song.get("songmid").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if mid.is_empty() {
+        return None;
+    }
+    let cand_song = best_song.get("songname").and_then(|v| v.as_str()).unwrap_or(song_name).trim();
+    let cand_artist: String = best_song
+        .get("singer")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.get("name").and_then(|n| n.as_str()))
+                .collect::<Vec<_>>()
+                .join(" / ")
+        })
+        .unwrap_or_else(|| artist.to_string());
+    let cand_album = best_song.get("albumname").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let albummid = best_song.get("albummid").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let poster_url = if !albummid.is_empty() {
+        format!("https://y.gtimg.cn/music/photo_new/T002R500x500M000{albummid}.jpg")
+    } else {
+        String::new()
+    };
+    let dur_secs = best_song.get("interval").and_then(|v| v.as_f64()).unwrap_or(0.0);
+
+    let lrc_url = format!(
+        "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid={mid}&format=json&nobase64=1"
+    );
+    let lrc_resp = client
+        .get(&lrc_url)
+        .header("User-Agent", "Mozilla/5.0")
+        .header("Referer", "https://y.qq.com/")
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?;
+    let lrc_json = lrc_resp.json::<serde_json::Value>().await.ok()?;
+    let lrc_raw = lrc_json.get("lyric").and_then(|v| v.as_str()).unwrap_or("");
+    let trans_raw = lrc_json
+        .get("trans")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty());
+    let lyrics = parse_lrc_lines(lrc_raw, trans_raw);
+    if lyrics.is_empty() {
+        return None;
+    }
+    let has_trans = lyrics.iter().any(|l| l.translation.is_some());
+    let score = score_music_candidate(
+        song_name,
+        artist,
+        target_duration_secs,
+        preferred_platform,
+        "qq",
+        cand_song,
+        &cand_artist,
+        dur_secs,
+        lyrics.len(),
+        has_trans,
+    );
+    Some(MusicLyricAlternative {
+        source: "qq".to_string(),
+        source_label: music_source_label("qq").to_string(),
+        song_name: cand_song.to_string(),
+        artist: cand_artist,
+        album: cand_album.to_string(),
+        poster_url,
+        duration_secs: dur_secs,
+        score,
+        lyrics,
+    })
+}
+
+async fn fetch_kuwo_alternative(
+    client: &Client,
+    query: &str,
+    song_name: &str,
+    artist: &str,
+    target_duration_secs: f64,
+    preferred_platform: &str,
+) -> Option<MusicLyricAlternative> {
+    let encoded_q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let search_url = format!(
+        "http://search.kuwo.cn/r.s?all={encoded_q}&ft=music&rformat=json&encoding=utf8&rn=5&pn=0&vipver=1&client=kt"
+    );
+    let raw = client
+        .get(&search_url)
+        .header("User-Agent", "Mozilla/5.0")
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?
+        .text()
+        .await
+        .ok()?;
+
+    // 酷我旧接口返回单引号 JSON，规范化后解析或直接扫描 MUSIC_RID
+    let mut rids: Vec<(String, String, String, f64)> = Vec::new();
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw.replace('\'', "\"")) {
+        if let Some(arr) = val.get("abslist").and_then(|v| v.as_array()) {
+            for item in arr.iter().take(5) {
+                let raw_id = item.get("MUSICRID").and_then(|v| v.as_str()).unwrap_or("");
+                let rid = raw_id.trim_start_matches("MUSIC_").trim().to_string();
+                if rid.is_empty() || !rid.chars().all(|c| c.is_ascii_digit()) {
+                    continue;
+                }
+                let s = item.get("SONGNAME").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let a = item.get("ARTIST").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let d = item
+                    .get("DURATION")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                rids.push((rid, s, a, d));
+            }
+        }
+    }
+    if rids.is_empty() {
+        let mut cursor = 0usize;
+        while let Some(pos) = raw[cursor..].find("MUSIC_") {
+            let start = cursor + pos + 6;
+            let digits: String = raw[start..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if !digits.is_empty() && !rids.iter().any(|x| x.0 == digits) {
+                rids.push((digits, song_name.to_string(), artist.to_string(), 0.0));
+                if rids.len() >= 3 {
+                    break;
+                }
+            }
+            cursor = start;
+        }
+    }
+
+    let (rid, _, _, _) = rids.into_iter().max_by_key(|(_, s, a, d)| {
+        score_music_candidate(
+            song_name,
+            artist,
+            target_duration_secs,
+            preferred_platform,
+            "kuwo",
+            s,
+            a,
+            *d,
+            15,
+            false,
+        )
+    })?;
+
+    let lrc_url = format!("http://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId={rid}");
+    let lrc_json = client
+        .get(&lrc_url)
+        .header("User-Agent", "Mozilla/5.0")
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?
+        .json::<serde_json::Value>()
+        .await
+        .ok()?;
+    let data = lrc_json.get("data")?;
+    let info = data.get("songinfo");
+    let cand_song = info
+        .and_then(|i| i.get("songName"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(song_name)
+        .trim();
+    let cand_artist = info
+        .and_then(|i| i.get("artist"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(artist)
+        .trim();
+    let cand_album = info
+        .and_then(|i| i.get("album"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let poster_url = info
+        .and_then(|i| i.get("pic"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let dur_secs = info
+        .and_then(|i| i.get("duration"))
+        .and_then(|v| v.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| v.as_f64()))
+        .unwrap_or(0.0);
+
+    let lrclist = data.get("lrclist").and_then(|v| v.as_array())?;
+    let mut lyrics = Vec::with_capacity(lrclist.len());
+    for row in lrclist {
+        let text = row
+            .get("lineLyric")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        let t = row
+            .get("time")
+            .and_then(|v| v.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| v.as_f64()));
+        if let Some(time_secs) = t {
+            if !text.is_empty() {
+                lyrics.push(LyricLine {
+                    time_secs: time_secs.max(0.0),
+                    text: text.to_string(),
+                    translation: None,
+                });
+            }
+        }
+    }
+    lyrics.sort_by(|a, b| a.time_secs.total_cmp(&b.time_secs));
+    if lyrics.is_empty() {
+        return None;
+    }
+    let score = score_music_candidate(
+        song_name,
+        artist,
+        target_duration_secs,
+        preferred_platform,
+        "kuwo",
+        cand_song,
+        cand_artist,
+        dur_secs,
+        lyrics.len(),
+        false,
+    );
+    Some(MusicLyricAlternative {
+        source: "kuwo".to_string(),
+        source_label: music_source_label("kuwo").to_string(),
+        song_name: cand_song.to_string(),
+        artist: cand_artist.to_string(),
+        album: cand_album.to_string(),
+        poster_url,
+        duration_secs: dur_secs,
+        score,
+        lyrics,
+    })
+}
+
+async fn fetch_migu_alternative(
+    client: &Client,
+    query: &str,
+    song_name: &str,
+    artist: &str,
+    target_duration_secs: f64,
+    preferred_platform: &str,
+) -> Option<MusicLyricAlternative> {
+    let encoded_q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let search_url = format!(
+        "https://pd.musicapp.migu.cn/MIGUM3.0/v1.0/content/search_all.do?text={encoded_q}&pageNo=1&pageSize=4&searchSwitch=%7B%22song%22%3A1%7D"
+    );
+    let json = client
+        .get(&search_url)
+        .header("User-Agent", "Mozilla/5.0")
+        .header("channel", "0146951")
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?
+        .json::<serde_json::Value>()
+        .await
+        .ok()?;
+    let results = json
+        .get("songResultData")
+        .and_then(|d| d.get("result"))
+        .and_then(|v| v.as_array())?;
+
+    let best_song = results
+        .iter()
+        .filter(|item| {
+            item.get("lyricUrl")
+                .and_then(|v| v.as_str())
+                .is_some_and(|u| u.starts_with("http"))
+        })
+        .max_by_key(|item| {
+            let s = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let a: String = item
+                .get("singers")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.get("name").and_then(|n| n.as_str()))
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                })
+                .unwrap_or_default();
+            score_music_candidate(
+                song_name,
+                artist,
+                target_duration_secs,
+                preferred_platform,
+                "migu",
+                s,
+                &a,
+                0.0,
+                15,
+                false,
+            )
+        })?;
+
+    let lrc_url = best_song.get("lyricUrl").and_then(|v| v.as_str())?;
+    let lrc_raw = client
+        .get(lrc_url)
+        .header("User-Agent", "Mozilla/5.0")
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?
+        .text()
+        .await
+        .ok()?;
+    let lyrics = parse_lrc_lines(&lrc_raw, None);
+    if lyrics.is_empty() {
+        return None;
+    }
+    let cand_song = best_song.get("name").and_then(|v| v.as_str()).unwrap_or(song_name).trim();
+    let cand_artist: String = best_song
+        .get("singers")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.get("name").and_then(|n| n.as_str()))
+                .collect::<Vec<_>>()
+                .join(" / ")
+        })
+        .unwrap_or_else(|| artist.to_string());
+    let poster_url = best_song
+        .get("imgItems")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.last().or_else(|| arr.first()))
+        .and_then(|x| x.get("img"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let score = score_music_candidate(
+        song_name,
+        artist,
+        target_duration_secs,
+        preferred_platform,
+        "migu",
+        cand_song,
+        &cand_artist,
+        0.0,
+        lyrics.len(),
+        false,
+    );
+    Some(MusicLyricAlternative {
+        source: "migu".to_string(),
+        source_label: music_source_label("migu").to_string(),
+        song_name: cand_song.to_string(),
+        artist: cand_artist,
+        album: String::new(),
+        poster_url,
+        duration_secs: 0.0,
+        score,
+        lyrics,
+    })
+}
+
+async fn fetch_netease_alternative(
+    client: &Client,
+    query: &str,
+    song_name: &str,
+    artist: &str,
+    target_duration_secs: f64,
+    preferred_platform: &str,
+) -> Option<MusicLyricAlternative> {
+    let encoded_q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let ne_search_url =
+        format!("https://music.163.com/api/search/get?s={encoded_q}&type=1&limit=6");
+    let json = client
+        .get(&ne_search_url)
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+        .header("Referer", "https://music.163.com/")
+        .timeout(Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?
+        .json::<serde_json::Value>()
+        .await
+        .ok()?;
+    let songs = json
+        .get("result")
+        .and_then(|r| r.get("songs"))
+        .and_then(|s| s.as_array())?;
+
+    let chosen = songs.iter().max_by_key(|s| {
+        let s_name = s.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let s_artists: String = s
+            .get("artists")
+            .and_then(|a| a.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.get("name").and_then(|v| v.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            })
+            .unwrap_or_default();
+        let dur = s.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0) / 1000.0;
+        score_music_candidate(
+            song_name,
+            artist,
+            target_duration_secs,
+            preferred_platform,
+            "netease",
+            s_name,
+            &s_artists,
+            dur,
+            15,
+            false,
+        )
+    })?;
+
+    let sid = chosen.get("id").and_then(|v| v.as_i64())?;
+    let cand_song = chosen.get("name").and_then(|v| v.as_str()).unwrap_or(song_name).trim();
+    let cand_artist: String = chosen
+        .get("artists")
+        .and_then(|a| a.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.get("name").and_then(|v| v.as_str()))
+                .collect::<Vec<_>>()
+                .join(" / ")
+        })
+        .unwrap_or_else(|| artist.to_string());
+    let cand_album = chosen
+        .get("album")
+        .and_then(|a| a.get("name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let dur_secs = chosen.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0) / 1000.0;
+
+    let detail_url = format!("https://music.163.com/api/song/detail/?ids=[{sid}]");
+    let lyric_url = format!("https://music.163.com/api/song/lyric?id={sid}&lv=1&tv=1");
+    let (detail_res, lyric_res) = tokio::join!(
+        client
+            .get(&detail_url)
+            .header("User-Agent", "Mozilla/5.0")
+            .header("Referer", "https://music.163.com/")
+            .timeout(Duration::from_secs(4))
+            .send(),
+        client
+            .get(&lyric_url)
+            .header("User-Agent", "Mozilla/5.0")
+            .header("Referer", "https://music.163.com/")
+            .timeout(Duration::from_secs(4))
+            .send()
+    );
+
+    let mut poster_url = String::new();
+    if let Ok(dr) = detail_res {
+        if let Ok(dj) = dr.json::<serde_json::Value>().await {
+            if let Some(pic) = dj
+                .get("songs")
+                .and_then(|s| s.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|s| s.get("album"))
+                .and_then(|a| a.get("picUrl"))
+                .and_then(|v| v.as_str())
+            {
+                let p = pic.trim().replace("http://", "https://");
+                if !p.is_empty() {
+                    poster_url = p;
+                }
+            }
+        }
+    }
+
+    let lr = lyric_res.ok()?;
+    let lj = lr.json::<serde_json::Value>().await.ok()?;
+    let lrc = lj
+        .get("lrc")
+        .and_then(|v| v.get("lyric"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let tlyric = lj
+        .get("tlyric")
+        .and_then(|v| v.get("lyric"))
+        .and_then(|v| v.as_str());
+    let lyrics = parse_lrc_lines(lrc, tlyric);
+    if lyrics.is_empty() && poster_url.is_empty() {
+        return None;
+    }
+    let has_trans = lyrics.iter().any(|l| l.translation.is_some());
+    let score = score_music_candidate(
+        song_name,
+        artist,
+        target_duration_secs,
+        preferred_platform,
+        "netease",
+        cand_song,
+        &cand_artist,
+        dur_secs,
+        lyrics.len(),
+        has_trans,
+    );
+    Some(MusicLyricAlternative {
+        source: "netease".to_string(),
+        source_label: music_source_label("netease").to_string(),
+        song_name: cand_song.to_string(),
+        artist: cand_artist,
+        album: cand_album.to_string(),
+        poster_url,
+        duration_secs: dur_secs,
+        score,
+        lyrics,
+    })
+}
+
+/// 自动匹配音频曲目的高清专辑封面与全线路（酷狗/QQ/酷我/网易云/咪咕/LrcLib）逐句 LRC 歌词
 pub async fn fetch_music_visuals(
     client: &Client,
     vod_name: &str,
     episode_name: &str,
     fallback_poster: &str,
+) -> MusicVisualResult {
+    fetch_music_visuals_with_hint(client, vod_name, episode_name, fallback_poster, "", 0.0).await
+}
+
+pub async fn fetch_music_visuals_with_hint(
+    client: &Client,
+    vod_name: &str,
+    episode_name: &str,
+    fallback_poster: &str,
+    route_name: &str,
+    duration_secs: f64,
 ) -> MusicVisualResult {
     let (song_name, artist) = extract_song_and_artist(vod_name, episode_name);
     let mut result = MusicVisualResult {
@@ -804,7 +1690,10 @@ pub async fn fetch_music_visuals(
         album: String::new(),
         poster_url: fallback_poster.trim().to_string(),
         source: "fallback".to_string(),
+        source_label: "纯音乐".to_string(),
+        matched_duration_secs: 0.0,
         lyrics: Vec::new(),
+        alternatives: Vec::new(),
     };
 
     let query = if !artist.is_empty() && !song_name.is_empty() && artist != song_name {
@@ -818,131 +1707,60 @@ pub async fn fetch_music_visuals(
         return result;
     }
 
-    let encoded_q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
-    let ne_search_url =
-        format!("https://music.163.com/api/search/get?s={encoded_q}&type=1&limit=5");
+    let preferred_platform = detect_preferred_music_platform(route_name, vod_name);
 
-    // 1. 网易云音乐公开接口（国内直连秒回）
-    if let Ok(resp) = client
-        .get(&ne_search_url)
-        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-        .header("Referer", "https://music.163.com/")
-        .timeout(Duration::from_secs(6))
-        .send()
-        .await
-    {
-        if let Ok(json) = resp.json::<serde_json::Value>().await {
-            if let Some(songs) = json
-                .get("result")
-                .and_then(|r| r.get("songs"))
-                .and_then(|s| s.as_array())
-            {
-                let chosen = songs
-                    .iter()
-                    .find(|s| {
-                        let s_name = s.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                        let s_artists: String = s
-                            .get("artists")
-                            .and_then(|a| a.as_array())
-                            .map(|arr| {
-                                arr.iter()
-                                    .filter_map(|x| x.get("name").and_then(|v| v.as_str()))
-                                    .collect::<Vec<_>>()
-                                    .join(" ")
-                            })
-                            .unwrap_or_default();
-                        !song_name.is_empty()
-                            && s_name.to_ascii_lowercase().contains(&song_name.to_ascii_lowercase())
-                            && (artist.is_empty()
-                                || s_artists.to_ascii_lowercase().contains(&artist.to_ascii_lowercase()))
-                    })
-                    .or_else(|| songs.first());
+    // 并发请求国内五大主流音乐平台歌词库（酷狗 / QQ音乐 / 酷我 / 网易云 / 咪咕），按线路+时长+歌名歌手综合评分择优
+    let (kg_opt, qq_opt, kw_opt, ne_opt, mg_opt) = tokio::join!(
+        fetch_kugou_alternative(client, &query, &song_name, &artist, duration_secs, preferred_platform),
+        fetch_qq_alternative(client, &query, &song_name, &artist, duration_secs, preferred_platform),
+        fetch_kuwo_alternative(client, &query, &song_name, &artist, duration_secs, preferred_platform),
+        fetch_netease_alternative(client, &query, &song_name, &artist, duration_secs, preferred_platform),
+        fetch_migu_alternative(client, &query, &song_name, &artist, duration_secs, preferred_platform)
+    );
 
-                if let Some(song) = chosen {
-                    if let Some(sid) = song.get("id").and_then(|v| v.as_i64()) {
-                        if let Some(n) = song.get("name").and_then(|v| v.as_str()) {
-                            if !n.trim().is_empty() {
-                                result.song_name = n.trim().to_string();
-                            }
-                        }
-                        let art_joined = song
-                            .get("artists")
-                            .and_then(|a| a.as_array())
-                            .map(|arr| {
-                                arr.iter()
-                                    .filter_map(|x| x.get("name").and_then(|v| v.as_str()))
-                                    .collect::<Vec<_>>()
-                                    .join(" / ")
-                            })
-                            .unwrap_or_default();
-                        if !art_joined.is_empty() {
-                            result.artist = art_joined;
-                        }
-                        if let Some(alb) = song
-                            .get("album")
-                            .and_then(|a| a.get("name"))
-                            .and_then(|v| v.as_str())
-                        {
-                            result.album = alb.trim().to_string();
-                        }
+    let mut all_cands: Vec<MusicLyricAlternative> = Vec::new();
+    for item in [kg_opt, qq_opt, kw_opt, ne_opt, mg_opt].into_iter().flatten() {
+        // 优先从网易云/QQ/咪咕/酷我补全高清专辑海报
+        if result.poster_url.is_empty() && !item.poster_url.is_empty() {
+            result.poster_url = item.poster_url.clone();
+        }
+        if !item.lyrics.is_empty() {
+            all_cands.push(item);
+        }
+    }
 
-                        // 并发拉取单曲高清封面与 LRC 歌词
-                        let detail_url =
-                            format!("https://music.163.com/api/song/detail/?ids=[{sid}]");
-                        let lyric_url = format!(
-                            "https://music.163.com/api/song/lyric?id={sid}&lv=1&tv=1"
-                        );
-                        let (detail_res, lyric_res) = tokio::join!(
-                            client
-                                .get(&detail_url)
-                                .header("User-Agent", "Mozilla/5.0")
-                                .header("Referer", "https://music.163.com/")
-                                .timeout(Duration::from_secs(5))
-                                .send(),
-                            client
-                                .get(&lyric_url)
-                                .header("User-Agent", "Mozilla/5.0")
-                                .header("Referer", "https://music.163.com/")
-                                .timeout(Duration::from_secs(5))
-                                .send()
-                        );
-
-                        if let Ok(dr) = detail_res {
-                            if let Ok(dj) = dr.json::<serde_json::Value>().await {
-                                if let Some(pic) = dj
-                                    .get("songs")
-                                    .and_then(|s| s.as_array())
-                                    .and_then(|arr| arr.first())
-                                    .and_then(|s| s.get("album"))
-                                    .and_then(|a| a.get("picUrl"))
-                                    .and_then(|v| v.as_str())
-                                {
-                                    let p = pic.trim().replace("http://", "https://");
-                                    if !p.is_empty() {
-                                        result.poster_url = p;
-                                    }
-                                }
-                            }
-                        }
-
-                        if let Ok(lr) = lyric_res {
-                            if let Ok(lj) = lr.json::<serde_json::Value>().await {
-                                let lrc = lj
-                                    .get("lrc")
-                                    .and_then(|v| v.get("lyric"))
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("");
-                                let tlyric = lj
-                                    .get("tlyric")
-                                    .and_then(|v| v.get("lyric"))
-                                    .and_then(|v| v.as_str());
-                                let parsed = parse_lrc_lines(lrc, tlyric);
-                                if !parsed.is_empty() {
-                                    result.lyrics = parsed;
-                                    result.source = "netease".to_string();
-                                    return result;
-                                }
-                            }
+    // 若五大平台均未命中，兜底查询 LrcLib 公开歌词库
+    if all_cands.is_empty() {
+        let encoded_q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+        let lrclib_url = format!("https://lrclib.net/api/search?q={encoded_q}");
+        if let Ok(resp) = client
+            .get(&lrclib_url)
+            .header("User-Agent", "SolisReel/0.1 (https://github.com/zxb691222238/SolisReel)")
+            .timeout(Duration::from_secs(4))
+            .send()
+            .await
+        {
+            if let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await {
+                if let Some(best) = arr.iter().find(|item| {
+                    item.get("syncedLyrics")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|s| !s.trim().is_empty())
+                }) {
+                    if let Some(synced) = best.get("syncedLyrics").and_then(|v| v.as_str()) {
+                        let parsed = parse_lrc_lines(synced, None);
+                        if !parsed.is_empty() {
+                            let d = best.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                            all_cands.push(MusicLyricAlternative {
+                                source: "lrclib".to_string(),
+                                source_label: music_source_label("lrclib").to_string(),
+                                song_name: song_name.clone(),
+                                artist: artist.clone(),
+                                album: String::new(),
+                                poster_url: String::new(),
+                                duration_secs: d,
+                                score: 10,
+                                lyrics: parsed,
+                            });
                         }
                     }
                 }
@@ -950,30 +1768,37 @@ pub async fn fetch_music_visuals(
         }
     }
 
-    // 2. LrcLib 公开歌词兜底
-    let lrclib_url = format!("https://lrclib.net/api/search?q={encoded_q}");
-    if let Ok(resp) = client
-        .get(&lrclib_url)
-        .header("User-Agent", "SolisReel/0.1 (https://github.com/zxb691222238/SolisReel)")
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await
-    {
-        if let Ok(arr) = resp.json::<Vec<serde_json::Value>>().await {
-            if let Some(best) = arr.iter().find(|item| {
-                item.get("syncedLyrics")
-                    .and_then(|v| v.as_str())
-                    .is_some_and(|s| !s.trim().is_empty())
-            }) {
-                if let Some(synced) = best.get("syncedLyrics").and_then(|v| v.as_str()) {
-                    let parsed = parse_lrc_lines(synced, None);
-                    if !parsed.is_empty() {
-                        result.lyrics = parsed;
-                        result.source = "lrclib".to_string();
-                    }
-                }
-            }
+    all_cands.sort_by(|a, b| b.score.cmp(&a.score));
+
+    // 从任一含高清海报的候选中补全封面（优先网易云 / QQ / 咪咕）
+    if result.poster_url.is_empty() || !result.poster_url.starts_with("http") {
+        if let Some(pic) = all_cands
+            .iter()
+            .find(|c| c.poster_url.starts_with("http"))
+            .map(|c| c.poster_url.clone())
+        {
+            result.poster_url = pic;
         }
+    }
+
+    if let Some(best) = all_cands.first().cloned() {
+        if !best.song_name.is_empty() {
+            result.song_name = best.song_name.clone();
+        }
+        if !best.artist.is_empty() {
+            result.artist = best.artist.clone();
+        }
+        if !best.album.is_empty() {
+            result.album = best.album.clone();
+        }
+        if best.poster_url.starts_with("http") {
+            result.poster_url = best.poster_url.clone();
+        }
+        result.source = best.source;
+        result.source_label = best.source_label;
+        result.matched_duration_secs = best.duration_secs;
+        result.lyrics = best.lyrics;
+        result.alternatives = all_cands;
     }
 
     result

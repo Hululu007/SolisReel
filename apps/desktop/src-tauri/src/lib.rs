@@ -1132,12 +1132,16 @@ async fn player_fetch_music_visuals(
     vod_name: String,
     episode_name: Option<String>,
     fallback_poster: Option<String>,
+    route_name: Option<String>,
+    duration_secs: Option<f64>,
 ) -> Result<solis_core::media_extras::MusicVisualResult, String> {
-    let res = solis_core::media_extras::fetch_music_visuals(
+    let res = solis_core::media_extras::fetch_music_visuals_with_hint(
         &state.core.client,
         &vod_name,
         episode_name.as_deref().unwrap_or(""),
         fallback_poster.as_deref().unwrap_or(""),
+        route_name.as_deref().unwrap_or(""),
+        duration_secs.unwrap_or(0.0),
     )
     .await;
     Ok(res)

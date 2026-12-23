@@ -2526,7 +2526,43 @@ pub fn build_web_parse_candidates(parses: &[ParseEndpoint], raw_url: &str) -> Ve
     out
 }
 
-/// 解析 IPTV 直播列表（兼容 M3U `#EXTM3U/#EXTINF` 与 TVBox `分组,#genre#` TXT）
+fn normalize_live_stream_entry(raw_url: &str, fallback_ua: Option<String>) -> Option<(String, Option<String>)> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // 去掉 TVBox 直播地址尾部 "$标清" / "$线路1" 备注
+    let without_label = trimmed.split('$').next().unwrap_or(trimmed).trim();
+    // 兼容 M3U/Kodi 风格的 "url|User-Agent=..." 尾缀
+    let mut url_part = without_label;
+    let mut ua_out = fallback_ua;
+    if let Some((u, meta)) = without_label.split_once('|') {
+        url_part = u.trim();
+        for kv in meta.split('&') {
+            if let Some((k, v)) = kv.split_once('=') {
+                if k.trim().eq_ignore_ascii_case("user-agent") {
+                    let v = v.trim();
+                    if !v.is_empty() {
+                        ua_out = Some(v.to_string());
+                    }
+                }
+            }
+        }
+    }
+    let lower = url_part.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("rtmp://")
+        || lower.starts_with("rtsp://")
+        || lower.starts_with("mms://")
+    {
+        Some((url_part.to_string(), ua_out))
+    } else {
+        None
+    }
+}
+
+/// 解析 IPTV 直播列表（兼容 M3U `#EXTM3U/#EXTINF`、`|User-Agent=`、多路 `#` 备源与 TVBox `分组,#genre#` TXT）
 pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChannel> {
     let text = raw.trim_start_matches('\u{feff}');
     let mut channels = Vec::new();
@@ -2539,10 +2575,10 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
 
     for line in text.lines() {
         let line = line.trim();
-        if line.is_empty() || line.starts_with("#EXTM3U") {
+        if line.is_empty() || line.to_ascii_uppercase().starts_with("#EXTM3U") {
             continue;
         }
-        if line.starts_with("#EXTINF:") {
+        if line.len() >= 8 && line[..8].eq_ignore_ascii_case("#EXTINF:") {
             pending_group = line
                 .split("group-title=\"")
                 .nth(1)
@@ -2569,7 +2605,10 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
             pending_name = Some(name);
             continue;
         }
-        if let Some(opt_ua) = line.strip_prefix("#EXTVLCOPT:http-user-agent=") {
+        if let Some(opt_ua) = line
+            .strip_prefix("#EXTVLCOPT:http-user-agent=")
+            .or_else(|| line.strip_prefix("#EXTVLCOPT:HTTP-USER-AGENT="))
+        {
             let trimmed_ua = opt_ua.trim();
             if !trimmed_ua.is_empty() {
                 pending_ua = Some(trimmed_ua.to_string());
@@ -2582,13 +2621,15 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
 
         if let Some(name) = pending_name.take() {
             let ch_ua = pending_ua.take().or_else(|| ua_opt.clone());
-            if line.starts_with("http://") || line.starts_with("https://") {
+            let grp = pending_group.take().unwrap_or_else(|| current_group.clone());
+            let logo = std::mem::take(&mut pending_logo);
+            if let Some((clean_url, final_ua)) = normalize_live_stream_entry(line, ch_ua) {
                 channels.push(LiveChannel {
                     name,
-                    group: pending_group.take().unwrap_or_else(|| current_group.clone()),
-                    url: line.to_string(),
-                    logo: std::mem::take(&mut pending_logo),
-                    ua: ch_ua,
+                    group: grp,
+                    url: clean_url,
+                    logo,
+                    ua: final_ua,
                 });
             }
             continue;
@@ -2597,18 +2638,31 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
         if let Some((left, right)) = line.split_once(',') {
             let l = left.trim();
             let r = right.trim();
-            if r == "#genre#" {
+            if r.eq_ignore_ascii_case("#genre#") {
                 if !l.is_empty() {
                     current_group = l.to_string();
                 }
-            } else if r.starts_with("http://") || r.starts_with("https://") {
-                channels.push(LiveChannel {
-                    name: l.to_string(),
-                    group: current_group.clone(),
-                    url: r.to_string(),
-                    logo: String::new(),
-                    ua: ua_opt.clone(),
-                });
+            } else if !l.is_empty() {
+                // 兼容 TVBox TXT 同一频道多路备源：`CCTV1,http://a.m3u8#http://b.m3u8`
+                let parts: Vec<&str> = r.split('#').map(str::trim).filter(|s| !s.is_empty()).collect();
+                let mut added_idx = 0usize;
+                for part in parts {
+                    if let Some((clean_url, final_ua)) = normalize_live_stream_entry(part, ua_opt.clone()) {
+                        added_idx += 1;
+                        let ch_name = if added_idx == 1 {
+                            l.to_string()
+                        } else {
+                            format!("{l} (线路{added_idx})")
+                        };
+                        channels.push(LiveChannel {
+                            name: ch_name,
+                            group: current_group.clone(),
+                            url: clean_url,
+                            logo: String::new(),
+                            ua: final_ua,
+                        });
+                    }
+                }
             }
         }
     }
@@ -2616,22 +2670,60 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
     channels
 }
 
-/// 拉取并解析指定 IPTV 直播源频道列表
-pub async fn fetch_live_channels(client: &Client, live: &LiveSource) -> Result<Vec<LiveChannel>> {
-if let Some(path) = try_resolve_local_path(&live.url) {
-let text = tokio::fs::read_to_string(&path).await?;
-return Ok(parse_live_channels(&text, live.ua.as_deref()));
+fn rewrite_dead_github_mirror(url: &str) -> Option<String> {
+    let raw_marker = "raw.githubusercontent.com/";
+    let idx = url.find(raw_marker)?;
+    let tail = &url[idx..];
+    if url.contains("github.moeyy.xyz")
+        || url.contains("ghp.ci")
+        || url.contains("ghproxy.net")
+        || url.contains("raw.gitmirror.com")
+    {
+        return Some(format!("https://gh-proxy.com/https://{tail}"));
+    }
+    None
 }
+
+/// 拉取并解析指定 IPTV 直播源频道列表（自动兼容失效 GitHub 镜像回退）
+pub async fn fetch_live_channels(client: &Client, live: &LiveSource) -> Result<Vec<LiveChannel>> {
+    if let Some(path) = try_resolve_local_path(&live.url) {
+        let text = tokio::fs::read_to_string(&path).await?;
+        return Ok(parse_live_channels(&text, live.ua.as_deref()));
+    }
     let ua = live.ua.as_deref().unwrap_or(TVBOX_USER_AGENT);
-    let text = client
-        .get(&live.url)
-        .header("User-Agent", ua)
-        .timeout(Duration::from_secs(12))
-        .send()
-        .await?
-        .text()
-        .await?;
-    Ok(parse_live_channels(&text, live.ua.as_deref()))
+    let mut urls = vec![live.url.clone()];
+    if let Some(alt) = rewrite_dead_github_mirror(&live.url) {
+        if alt != live.url {
+            urls.push(alt);
+        }
+    }
+    let mut last_err: Option<anyhow::Error> = None;
+    for candidate in urls {
+        match client
+            .get(&candidate)
+            .header("User-Agent", ua)
+            .timeout(Duration::from_secs(12))
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => {
+                if let Ok(text) = resp.text().await {
+                    let parsed = parse_live_channels(&text, live.ua.as_deref());
+                    if !parsed.is_empty() {
+                        return Ok(parsed);
+                    }
+                    last_err = Some(anyhow!("直播源返回内容未解析出有效频道: {candidate}"));
+                }
+            }
+            Ok(resp) => {
+                last_err = Some(anyhow!("HTTP {} ({candidate})", resp.status()));
+            }
+            Err(e) => {
+                last_err = Some(e.into());
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| anyhow!("拉取直播源失败")))
 }
 
 /// 按健康度排序：失败次数少优先、平均延迟低优先（快源优先 + 失败源降权）
