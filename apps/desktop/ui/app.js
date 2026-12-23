@@ -1112,10 +1112,15 @@ function renderSitePickerModal() {
   }
 
   const pickerTypeEl = $('site-picker-type-tabs');
+  const typeLabelMap = { all: '全部类型', jar: 'JAR 蜘蛛', js: 'JS / 猫爪', py: 'Python 源', cms: '采集 / T4' };
+  const typeBtn = $('btn-site-picker-type');
+  const groupBtn = $('btn-site-picker-group');
   renderSourceTypeTabs(pickerTypeEl, enabledSources, state.pickerType, (t) => {
     state.pickerType = t;
     state.pickerGroup = '全部';
     state.pickerKbIndex = -1;
+    pickerTypeEl?.classList.add('hidden');
+    typeBtn?.classList.remove('open');
     renderSitePickerModal();
   });
   const typeScopedEnabled = state.pickerType === 'all'
@@ -1129,8 +1134,16 @@ function renderSitePickerModal() {
   renderGroupPills(groupsEl, groups, state.pickerGroup, (g) => {
     state.pickerGroup = g;
     state.pickerKbIndex = -1;
+    groupsEl?.classList.add('hidden');
+    groupBtn?.classList.remove('open');
     renderSitePickerModal();
   }, allGroupsOrder);
+  if (typeBtn) {
+    typeBtn.textContent = `类型：${typeLabelMap[state.pickerType] || '全部类型'} (${typeScopedEnabled.length}) ▾`;
+  }
+  if (groupBtn) {
+    groupBtn.textContent = `订阅源：${state.pickerGroup || '全部'} ▾`;
+  }
 
   const kw = (state.pickerSearch || '').trim().toLowerCase();
   const filtered = typeScopedEnabled.filter((s) => {
@@ -1167,6 +1180,7 @@ function renderSitePickerModal() {
     const card = document.createElement('div');
     card.className = `site-card-item ${active ? 'active' : ''} ${kbFocus ? 'kb-focus' : ''}`;
     card.dataset.pickerIdx = String(idx);
+    card.title = `${s.name} (${meta.label} · ${s.id})`;
     card.innerHTML = `
       <span class="site-card-icon ${meta.cls}">${meta.label}</span>
       <div class="site-card-body">
@@ -1197,6 +1211,10 @@ function openSitePickerModal() {
   const modal = $('site-picker-modal');
   if (!modal) return;
   state.pickerKbIndex = -1;
+  $('site-picker-type-tabs')?.classList.add('hidden');
+  $('site-picker-groups')?.classList.add('hidden');
+  $('btn-site-picker-type')?.classList.remove('open');
+  $('btn-site-picker-group')?.classList.remove('open');
   renderSitePickerModal();
   modal.classList.remove('hidden');
   modal.setAttribute('aria-hidden', 'false');
@@ -3575,6 +3593,30 @@ function bindEvents() {
     state.pickerOnlyOk = !state.pickerOnlyOk;
     state.pickerKbIndex = -1;
     renderSitePickerModal();
+  });
+  $('btn-site-picker-type')?.addEventListener('click', () => {
+    const typeDrawer = $('site-picker-type-tabs');
+    const groupDrawer = $('site-picker-groups');
+    if (!typeDrawer) return;
+    const willOpen = typeDrawer.classList.contains('hidden');
+    typeDrawer.classList.toggle('hidden', !willOpen);
+    $('btn-site-picker-type')?.classList.toggle('open', willOpen);
+    if (willOpen) {
+      groupDrawer?.classList.add('hidden');
+      $('btn-site-picker-group')?.classList.remove('open');
+    }
+  });
+  $('btn-site-picker-group')?.addEventListener('click', () => {
+    const typeDrawer = $('site-picker-type-tabs');
+    const groupDrawer = $('site-picker-groups');
+    if (!groupDrawer) return;
+    const willOpen = groupDrawer.classList.contains('hidden');
+    groupDrawer.classList.toggle('hidden', !willOpen);
+    $('btn-site-picker-group')?.classList.toggle('open', willOpen);
+    if (willOpen) {
+      typeDrawer?.classList.add('hidden');
+      $('btn-site-picker-type')?.classList.remove('open');
+    }
   });
   $('site-picker-modal')?.addEventListener('keydown', async (e) => {
     const modal = $('site-picker-modal');

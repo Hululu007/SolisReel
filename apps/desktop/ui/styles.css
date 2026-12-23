@@ -5934,3 +5934,92 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   font-weight: 700;
   box-shadow: 0 4px 14px rgba(14, 165, 233, 0.30);
 }
+
+/* ===== 首页「选择站点」弹窗胶囊化改造（折叠类型/订阅源 + 2列站点胶囊网格） ===== */
+#site-picker-modal .site-modal-sheet {
+  max-width: 740px !important;
+  width: min(740px, 92vw) !important;
+}
+.site-picker-capsule-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 10px;
+}
+.site-picker-toggle-pill {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 18%, transparent);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.site-picker-toggle-pill:hover,
+.site-picker-toggle-pill.open {
+  border-color: #0ea5e9;
+  background: rgba(14, 165, 233, 0.14);
+}
+#site-picker-modal .site-picker-drawer {
+  padding: 12px 14px !important;
+  margin-bottom: 10px !important;
+  border-radius: 16px !important;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent) !important;
+  background: var(--bg-elevated) !important;
+  max-height: 220px;
+  overflow-y: auto;
+}
+#site-picker-modal .site-picker-drawer.hidden {
+  display: none !important;
+}
+#site-picker-list.site-picker-list {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 9px !important;
+  align-content: start !important;
+}
+#site-picker-list .site-card-item {
+  border-radius: 999px !important;
+  padding: 9px 14px !important;
+  gap: 10px !important;
+  min-height: 44px !important;
+  align-items: center !important;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
+  background: var(--bg-elevated) !important;
+}
+#site-picker-list .site-card-item:hover {
+  border-color: rgba(14, 165, 233, 0.55) !important;
+  background: rgba(14, 165, 233, 0.10) !important;
+}
+#site-picker-list .site-card-item.active {
+  border-color: rgba(16, 185, 129, 0.65) !important;
+  background: rgba(16, 185, 129, 0.14) !important;
+}
+#site-picker-list .site-card-icon {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 999px !important;
+  font-size: 10px !important;
+  flex-shrink: 0 !important;
+}
+#site-picker-list .site-card-sub {
+  display: none !important;
+}
+#site-picker-list .site-card-name {
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+#site-picker-list .empty-state {
+  grid-column: 1 / -1;
+}

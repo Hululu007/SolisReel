@@ -931,9 +931,12 @@
           <button id="btn-close-site-picker" type="button" class="icon-btn-sm" title="关闭 [Esc]">✕</button>
         </div>
       </div>
-      <div class="site-modal-section-label">点播订阅</div>
-      <div id="site-picker-type-tabs" class="source-type-tabs"></div>
-      <div id="site-picker-groups" class="site-group-pills"></div>
+      <div class="site-picker-capsule-bar">
+        <button id="btn-site-picker-type" type="button" class="site-picker-toggle-pill" title="点击展开切换源类型">类型：全部类型 ▾</button>
+        <button id="btn-site-picker-group" type="button" class="site-picker-toggle-pill" title="点击展开切换订阅源">订阅源：全部 ▾</button>
+      </div>
+      <div id="site-picker-type-tabs" class="source-type-tabs site-picker-drawer hidden"></div>
+      <div id="site-picker-groups" class="site-group-pills site-picker-drawer hidden"></div>
       <div class="site-search-box">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="11" cy="11" r="7"/>
