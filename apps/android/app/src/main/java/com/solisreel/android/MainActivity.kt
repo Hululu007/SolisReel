@@ -6243,14 +6243,14 @@ fun Media3PlayerOverlay(
                             if (!document.getElementById('__solis_live_fs_style')) {
                               var st = document.createElement('style');
                               st.id = '__solis_live_fs_style';
-                              st.textContent = 'html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;} body>*:not([data-solis-keep="1"]){display:none!important;visibility:hidden!important;} [data-solis-keep="1"]>*:not([data-solis-keep="1"]):not(.__solis_live_target){display:none!important;visibility:hidden!important;} [data-solis-keep="1"]{position:fixed!important;inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;transform:none!important;contain:none!important;clip-path:none!important;filter:none!important;backdrop-filter:none!important;will-change:auto!important;overflow:hidden!important;background:#000!important;} .__solis_live_target{position:fixed!important;inset:0!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;background:#000!important;z-index:2147483647!important;} video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0!important;}';
+                              st.textContent = 'html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;} body *{visibility:hidden!important;} [data-solis-ancestor="1"]{transform:none!important;filter:none!important;backdrop-filter:none!important;clip-path:none!important;contain:none!important;will-change:auto!important;overflow:visible!important;background:transparent!important;opacity:1!important;} .__solis_live_target,.__solis_live_target *{visibility:visible!important;} .__solis_live_target{position:fixed!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;margin:0!important;padding:0!important;object-fit:contain!important;background:transparent!important;opacity:1!important;z-index:2147483647!important;} video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0!important;}';
                               (document.head || document.documentElement).appendChild(st);
                             }
                             if (window.__solisLiveTarget !== target) {
                               var prevTargets = document.querySelectorAll('.__solis_live_target');
                               for (var p = 0; p < prevTargets.length; p++) prevTargets[p].classList.remove('__solis_live_target');
-                              var prevKeeps = document.querySelectorAll('[data-solis-keep="1"]');
-                              for (var k = 0; k < prevKeeps.length; k++) prevKeeps[k].removeAttribute('data-solis-keep');
+                              var prevAnc = document.querySelectorAll('[data-solis-ancestor="1"]');
+                              for (var k = 0; k < prevAnc.length; k++) prevAnc[k].removeAttribute('data-solis-ancestor');
                               window.__solisLiveTarget = target;
                             }
                             if (!target.classList.contains('__solis_live_target')) {
@@ -6258,37 +6258,60 @@ fun Media3PlayerOverlay(
                             }
                             var el = target.parentElement;
                             while (el && el !== document.body && el !== document.documentElement) {
-                              if (el.getAttribute('data-solis-keep') !== '1') {
-                                el.setAttribute('data-solis-keep', '1');
+                              if (el.getAttribute('data-solis-ancestor') !== '1') {
+                                el.setAttribute('data-solis-ancestor', '1');
                               }
                               el = el.parentElement;
                             }
                           }
+                          function isElementVisible(el) {
+                            var cs = window.getComputedStyle(el);
+                            if (!cs || cs.display === 'none' || cs.opacity === '0') return false;
+                            var r = el.getBoundingClientRect();
+                            return (r.width || 0) >= 80 && (r.height || 0) >= 50;
+                          }
                           function maximizeVideo() {
                             try {
                               var videos = Array.prototype.slice.call(document.querySelectorAll('video'));
-                              var best = null;
+                              var bestVideo = null;
                               var bestScore = -1;
                               for (var i = 0; i < videos.length; i++) {
                                 var v = videos[i];
                                 var r = v.getBoundingClientRect();
                                 var area = (r.width || 0) * (r.height || 0);
-                                var hasStream = (v.readyState >= 2 || v.videoWidth > 0 || (!v.paused && v.currentTime > 0));
-                                var score = (hasStream ? 20000000 : 0) + (v.readyState >= 1 ? 5000000 : 0) + (v.videoWidth > 0 ? 5000000 : 0) + area;
-                                if (score > bestScore) { bestScore = score; best = v; }
+                                var visible = isElementVisible(v);
+                                var hasFrame = v.videoWidth > 0 && v.videoHeight > 0;
+                                var hasStream = hasFrame || v.readyState >= 2 || (!v.paused && v.currentTime > 0);
+                                var score = (hasFrame && visible ? 40000000 : 0) + (hasStream ? 20000000 : 0) + (visible ? 5000000 : 0) + area;
+                                if (score > bestScore) { bestScore = score; bestVideo = v; }
                               }
-                              if (best) {
-                                best.removeAttribute('controls');
-                                best.controls = false;
-                                if (best.paused && !window.__solisManualPaused) {
-                                  best.muted = false;
-                                  var p = best.play();
-                                  if (p && p.catch) p.catch(function(){ best.muted = true; best.play().catch(function(){}); });
+                              if (bestVideo) {
+                                bestVideo.removeAttribute('controls');
+                                bestVideo.controls = false;
+                                if (bestVideo.paused && !window.__solisManualPaused) {
+                                  bestVideo.muted = false;
+                                  var p = bestVideo.play();
+                                  if (p && p.catch) p.catch(function(){ bestVideo.muted = true; bestVideo.play().catch(function(){}); });
                                 }
-                                var readyForFs = best.videoWidth > 0 || best.readyState >= 2 || (!best.paused && best.currentTime > 0);
-                                if (readyForFs) {
-                                  applyFullscreenKeep(best);
+                                var hasVisibleVideo = (bestVideo.videoWidth > 0 && bestVideo.videoHeight > 0) || (bestVideo.readyState >= 2 && isElementVisible(bestVideo));
+                                if (hasVisibleVideo) {
+                                  applyFullscreenKeep(bestVideo);
+                                  return;
                                 }
+                              }
+                              var canvases = Array.prototype.slice.call(document.querySelectorAll('canvas'));
+                              var bestCanvas = null;
+                              var bestCanvasArea = 0;
+                              for (var c = 0; c < canvases.length; c++) {
+                                var cv = canvases[c];
+                                if (cv.width < 240 || cv.height < 135) continue;
+                                if (!isElementVisible(cv)) continue;
+                                var cr = cv.getBoundingClientRect();
+                                var ca = (cr.width || 0) * (cr.height || 0);
+                                if (ca > bestCanvasArea) { bestCanvasArea = ca; bestCanvas = cv; }
+                              }
+                              if (bestCanvas) {
+                                applyFullscreenKeep(bestCanvas);
                                 return;
                               }
                               var frames = Array.prototype.slice.call(document.querySelectorAll('iframe'));
