@@ -318,6 +318,47 @@ pub fn close_live_webview(app: &AppHandle) {
     }
 }
 
+pub fn sync_live_webview_viewport(
+    app: &AppHandle,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    visible: bool,
+) {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::{HWND, POINT};
+        use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            IsIconic, SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, GWLP_HWNDPARENT, HWND_TOP,
+            SWP_NOACTIVATE, SW_HIDE, SW_SHOWNA,
+        };
+        let Some(live_win) = app.get_webview_window(LIVE_WEBVIEW_LABEL) else {
+            return;
+        };
+        let Some(main_win) = app.get_webview_window("main") else {
+            return;
+        };
+        let Ok(live_hwnd) = live_win.hwnd() else { return; };
+        let Ok(main_hwnd) = main_win.hwnd() else { return; };
+        unsafe {
+            let target = live_hwnd.0 as HWND;
+            let owner = main_hwnd.0 as HWND;
+            SetWindowLongPtrW(target, GWLP_HWNDPARENT, owner as isize);
+            let show = visible && w > 0 && h > 0 && !owner.is_null() && IsIconic(owner) == 0;
+            if show {
+                let mut pt = POINT { x, y };
+                ClientToScreen(owner, &mut pt);
+                ShowWindowAsync(target, SW_SHOWNA);
+                SetWindowPos(target, HWND_TOP, pt.x, pt.y, w, h, SWP_NOACTIVATE);
+            } else {
+                ShowWindowAsync(target, SW_HIDE);
+            }
+        }
+    }
+}
+
 pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Result<()> {
     close_live_webview(app);
     let parsed = tauri::Url::parse(target_url)
@@ -378,11 +419,24 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
 "#;
     WebviewWindowBuilder::new(app, LIVE_WEBVIEW_LABEL, WebviewUrl::External(parsed))
         .title(&win_title)
-        .inner_size(1280.0, 720.0)
-        .center()
-        .visible(true)
+        .decorations(false)
+        .skip_taskbar(true)
+        .shadow(false)
+        .resizable(false)
+        .visible(false)
         .initialization_script(fullscreen_video_script)
         .build()
-        .map_err(|e| anyhow!("无法创建网页直播播放窗口: {e}"))?;
+        .map_err(|e| anyhow!("无法创建网页直播播放视图: {e}"))?;
+    let (vx, vy, vw, vh, vis) = crate::mpv_host::get_last_viewport_rect();
+    if vis && vw > 0 && vh > 0 {
+        sync_live_webview_viewport(app, vx, vy, vw, vh, true);
+    } else if let Some(main_win) = app.get_webview_window("main") {
+        if let Ok(sz) = main_win.inner_size() {
+            let top_pad = 64_i32;
+            let bot_pad = 84_i32;
+            let h = (sz.height as i32 - top_pad - bot_pad).max(200);
+            sync_live_webview_viewport(app, 0, top_pad, sz.width as i32, h, true);
+        }
+    }
     Ok(())
 }

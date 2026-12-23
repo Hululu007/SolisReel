@@ -524,6 +524,7 @@ async fn player_set_viewport(
     let _ = window.run_on_main_thread(move || {
         let state = win_handle.state::<AppState>();
         state.mpv.set_viewport(x, y, w, h, visible, show_hud);
+        sniffer::sync_live_webview_viewport(win_handle.app_handle(), x, y, w, h, visible);
         let _ = tx.send(());
     });
     let _ = rx.await;
@@ -3994,16 +3995,22 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
                             mpv_host::sync_embedded_position(hwnd);
                         }
                     };
+                    let (vx, vy, vw, vh, vis) = mpv_host::get_last_viewport_rect();
+                    sniffer::sync_live_webview_viewport(window.app_handle(), vx, vy, vw, vh, vis);
                 }
             }
             tauri::WindowEvent::Resized(_) => {
                 let state = window.state::<AppState>();
                 #[cfg(windows)]
-                if let Ok(guard) = state.embedded_hwnd.try_read() {
-                    if let Some(hwnd) = *guard {
-                        mpv_host::sync_embedded_position(hwnd);
-                    }
-                };
+                {
+                    if let Ok(guard) = state.embedded_hwnd.try_read() {
+                        if let Some(hwnd) = *guard {
+                            mpv_host::sync_embedded_position(hwnd);
+                        }
+                    };
+                    let (vx, vy, vw, vh, vis) = mpv_host::get_last_viewport_rect();
+                    sniffer::sync_live_webview_viewport(window.app_handle(), vx, vy, vw, vh, vis);
+                }
                 if state.startup_instant.elapsed().as_millis() >= 1200
                     && !window.is_fullscreen().unwrap_or(false)
                     && !window.is_minimized().unwrap_or(false)

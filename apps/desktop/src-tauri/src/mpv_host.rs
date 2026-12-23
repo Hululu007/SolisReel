@@ -925,6 +925,15 @@ pub fn create_embedded_child_hwnd(parent_hwnd: isize) -> Result<isize> {
 }
 
 #[cfg(windows)]
+pub fn get_last_viewport_rect() -> (i32, i32, i32, i32, bool) {
+    let rect_lock = LAST_VIEWPORT_RECT.get_or_init(|| Mutex::new((0, 0, 0, 0, false, false)));
+    if let Ok(g) = rect_lock.lock() {
+        (g.0, g.1, g.2, g.3, g.4)
+    } else {
+        (0, 0, 0, 0, false)
+    }
+}
+
 pub fn update_child_hwnd_rect(
     hwnd: isize,
     x: i32,
@@ -1290,8 +1299,6 @@ impl MpvHost {
         Self::apply_aspect_to_inst(inst, &settings.default_aspect_mode);
         if let Some(key) = decryption_key.map(str::trim).filter(|s| !s.is_empty()) {
             inst.set_prop_str("demuxer-lavf-o", &format!("extension_picky=0,decryption_key={key}"));
-        } else if is_live_like {
-            inst.set_prop_str("demuxer-lavf-o", "extension_picky=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=3");
         } else {
             inst.set_prop_str("demuxer-lavf-o", "extension_picky=0");
         }
