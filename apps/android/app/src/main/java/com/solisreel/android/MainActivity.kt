@@ -1486,22 +1486,8 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                 }
             )        }        }
     if (showMusicHub || showMusicPlayer) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = {
-                if (showMusicPlayer) {
-                    showMusicPlayer = false
-                } else {
-                    MusicPlaybackManager.stopAndDismiss()
-                    showMusicHub = false
-                }
-            },
-            properties = androidx.compose.ui.window.DialogProperties(
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false,
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
-        ) {
+        val isTvMusicWindow = remember(context) { TvMode.isTv(context) }
+        val musicOverlayBody: @Composable () -> Unit = {
             Box(modifier = Modifier.fillMaxSize()) {
                 if (showMusicHub) {
                     MusicHubScreen(
@@ -1623,6 +1609,28 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                     )
                 }
             }
+        }
+        if (isTvMusicWindow) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = {
+                    if (showMusicPlayer) {
+                        showMusicPlayer = false
+                    } else {
+                        MusicPlaybackManager.stopAndDismiss()
+                        showMusicHub = false
+                    }
+                },
+                properties = androidx.compose.ui.window.DialogProperties(
+                    dismissOnBackPress = false,
+                    dismissOnClickOutside = false,
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
+            ) {
+                musicOverlayBody()
+            }
+        } else {
+            musicOverlayBody()
         }
     }
     }}
