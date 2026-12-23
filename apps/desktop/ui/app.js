@@ -1670,9 +1670,13 @@ async function refreshSources() {
     renderMusicSourcesManagerList();
   }
 
-  // 渲染已导入的 IPTV 直播源（设置页 + 直播页下拉框）
+  // 渲染已导入的 IPTV 直播源（设置页 + 直播页自定义胶囊选择器）
   const liveSel = $('live-source-select');
+  const prevLiveId = liveSel.value;
   liveSel.innerHTML = '';
+  const livePickerBtn = $('btn-live-source-picker');
+  const liveDrawer = $('live-source-drawer');
+  if (liveDrawer) liveDrawer.innerHTML = '';
   const livesEl = $('lives-list');
   livesEl.innerHTML = '';
   const existingLiveIds = new Set(state.lives.map((l) => l.id));
@@ -1692,13 +1696,43 @@ async function refreshSources() {
     opt.value = '';
     opt.textContent = '暂无直播源 (前往设置导入)';
     liveSel.appendChild(opt);
+    if (livePickerBtn) livePickerBtn.textContent = '暂无直播源 (前往设置导入)';
     livesEl.innerHTML = '<div class="empty-state">尚未导入 IPTV 直播源</div>';
   } else {
+    const activeLiveId = existingLiveIds.has(prevLiveId) ? prevLiveId : state.lives[0].id;
+    const syncLivePickerUi = (chosenId) => {
+      const cur = state.lives.find((x) => x.id === chosenId) || state.lives[0];
+      if (livePickerBtn && cur) {
+        livePickerBtn.textContent = `直播源：${cur.name} (${state.lives.length}) ▾`;
+      }
+      if (liveDrawer) {
+        liveDrawer.querySelectorAll('.live-source-pill').forEach((p) => {
+          p.classList.toggle('active', p.dataset.liveId === (cur?.id || ''));
+        });
+      }
+    };
+
     state.lives.forEach((l) => {
       const opt = document.createElement('option');
       opt.value = l.id;
       opt.textContent = l.name;
       liveSel.appendChild(opt);
+
+      if (liveDrawer) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = `live-source-pill ${l.id === activeLiveId ? 'active' : ''}`;
+        pill.dataset.liveId = l.id;
+        pill.textContent = l.name;
+        pill.addEventListener('click', () => {
+          liveSel.value = l.id;
+          syncLivePickerUi(l.id);
+          liveDrawer.classList.add('hidden');
+          livePickerBtn?.classList.remove('open');
+          loadLiveChannels();
+        });
+        liveDrawer.appendChild(pill);
+      }
 
       const isChecked = state.selectedLiveIds.has(l.id);
       const row = document.createElement('div');
@@ -1730,6 +1764,8 @@ async function refreshSources() {
       });
       livesEl.appendChild(row);
     });
+    liveSel.value = activeLiveId;
+    syncLivePickerUi(activeLiveId);
   }
 }
 
@@ -4057,8 +4093,15 @@ function bindEvents() {
     });
   });
 
-  $('live-source-select').addEventListener('change', () => loadLiveChannels());
-  $('btn-refresh-live').addEventListener('click', () => loadLiveChannels());
+  $('live-source-select')?.addEventListener('change', () => loadLiveChannels());
+  $('btn-live-source-picker')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const drawer = $('live-source-drawer');
+    if (!drawer) return;
+    const isNowHidden = drawer.classList.toggle('hidden');
+    e.currentTarget.classList.toggle('open', !isNowHidden);
+  });
+  $('btn-refresh-live')?.addEventListener('click', () => loadLiveChannels());
 
   const handlePlayerKeyDown = async (code, key, opts = {}) => {
     const prevent = () => { opts.preventDefault?.(); opts.stopPropagation?.(); };

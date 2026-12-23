@@ -5872,3 +5872,65 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   min-width: 240px;
   font-size: 13.5px;
 }
+
+/* ===== 直播页自定义胶囊切换器（替代原生 select，彻底避免 WebView2 下拉打不开） ===== */
+.live-source-picker-pill {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 20%, transparent);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+.live-source-picker-pill:hover,
+.live-source-picker-pill.open {
+  border-color: #0ea5e9;
+  background: rgba(14, 165, 233, 0.16);
+}
+.live-source-drawer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 16%, transparent);
+  background: var(--bg-card);
+  backdrop-filter: blur(16px);
+}
+.live-source-drawer.hidden {
+  display: none !important;
+}
+.live-source-pill {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 16%, transparent);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.live-source-pill:hover {
+  border-color: #0ea5e9;
+  background: rgba(14, 165, 233, 0.14);
+}
+.live-source-pill.active {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  color: #ffffff;
+  border-color: transparent;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.30);
+}
