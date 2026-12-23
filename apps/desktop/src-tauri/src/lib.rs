@@ -1198,12 +1198,19 @@ async fn player_stop(window: tauri::WebviewWindow, state: State<'_, AppState>) -
 }
 
 #[tauri::command]
-async fn player_toggle_pause(state: State<'_, AppState>) -> Result<bool, String> {
+async fn player_toggle_pause(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    if sniffer::is_live_webview_active(&app) {
+        return Ok(sniffer::webview_toggle_pause(&app));
+    }
     state.mpv.toggle_pause().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn player_set_pause(state: State<'_, AppState>, paused: bool) -> Result<(), String> {
+async fn player_set_pause(app: tauri::AppHandle, state: State<'_, AppState>, paused: bool) -> Result<(), String> {
+    if sniffer::is_live_webview_active(&app) {
+        sniffer::webview_set_pause(&app, paused);
+        return Ok(());
+    }
     state.mpv.set_pause(paused).map_err(|e| e.to_string())
 }
 
@@ -1218,8 +1225,12 @@ async fn player_seek_relative(state: State<'_, AppState>, delta: f64) -> Result<
 }
 
 #[tauri::command]
-async fn player_set_volume(state: State<'_, AppState>, volume: f64) -> Result<f64, String> {
-    let val = state.mpv.set_volume(volume).map_err(|e| e.to_string())?;
+async fn player_set_volume(app: tauri::AppHandle, state: State<'_, AppState>, volume: f64) -> Result<f64, String> {
+    let val = if sniffer::is_live_webview_active(&app) {
+        sniffer::webview_set_volume(&app, volume)
+    } else {
+        state.mpv.set_volume(volume).map_err(|e| e.to_string())?
+    };
     let mut settings = state.core.store.get_settings().await;
     settings.default_volume = val;
     let _ = state.core.store.save_settings(settings).await;

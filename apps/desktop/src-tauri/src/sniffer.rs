@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
@@ -311,12 +311,45 @@ fn build_sniffer_script(session_id: &str, callback_base: &str) -> Result<String>
 }
 
 const LIVE_WEBVIEW_LABEL: &str = "live-webview-player";
+static LIVE_WEBVIEW_PAUSED: AtomicBool = AtomicBool::new(false);
 
 pub fn is_live_webview_active(app: &AppHandle) -> bool {
     app.get_webview_window(LIVE_WEBVIEW_LABEL).is_some()
 }
 
+pub fn webview_toggle_pause(app: &AppHandle) -> bool {
+    let next_paused = !LIVE_WEBVIEW_PAUSED.load(Ordering::Relaxed);
+    webview_set_pause(app, next_paused);
+    next_paused
+}
+
+pub fn webview_set_pause(app: &AppHandle, paused: bool) {
+    LIVE_WEBVIEW_PAUSED.store(paused, Ordering::Relaxed);
+    if let Some(win) = app.get_webview_window(LIVE_WEBVIEW_LABEL) {
+        let js = if paused {
+            "try{var v=document.querySelector('video.__solis_live_target')||document.querySelector('video');if(v)v.pause();}catch(_){}"
+        } else {
+            "try{var v=document.querySelector('video.__solis_live_target')||document.querySelector('video');if(v){v.muted=false;v.play().catch(function(){});}}catch(_){}"
+        };
+        let _ = win.eval(js);
+    }
+}
+
+pub fn webview_set_volume(app: &AppHandle, volume: f64) -> f64 {
+    let clamped = volume.clamp(0.0, 200.0);
+    if let Some(win) = app.get_webview_window(LIVE_WEBVIEW_LABEL) {
+        let ratio = (clamped / 100.0).clamp(0.0, 1.0);
+        let muted = if clamped <= 0.5 { "true" } else { "false" };
+        let js = format!(
+            "try{{var v=document.querySelector('video.__solis_live_target')||document.querySelector('video');if(v){{v.muted={muted};v.volume={ratio:.3};}}}}catch(_){{}}"
+        );
+        let _ = win.eval(&js);
+    }
+    clamped
+}
+
 pub fn close_live_webview(app: &AppHandle) {
+    LIVE_WEBVIEW_PAUSED.store(false, Ordering::Relaxed);
     if let Some(win) = app.get_webview_window(LIVE_WEBVIEW_LABEL) {
         let _ = win.close();
     }
@@ -335,8 +368,9 @@ pub fn sync_live_webview_viewport(
         use windows_sys::Win32::Foundation::{HWND, POINT};
         use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            IsIconic, SetWindowLongPtrW, SetWindowPos, GWLP_HWNDPARENT, HWND_TOP, SWP_NOACTIVATE,
-            SWP_SHOWWINDOW,
+            GetWindowLongPtrW, IsIconic, SetWindowLongPtrW, SetWindowPos, GWLP_HWNDPARENT,
+            GWL_EXSTYLE, HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW, WS_EX_NOACTIVATE,
+            WS_EX_TRANSPARENT,
         };
         let Some(live_win) = app.get_webview_window(LIVE_WEBVIEW_LABEL) else {
             return;
@@ -346,10 +380,16 @@ pub fn sync_live_webview_viewport(
         };
         let Ok(live_hwnd) = live_win.hwnd() else { return; };
         let Ok(main_hwnd) = main_win.hwnd() else { return; };
+        let _ = live_win.set_ignore_cursor_events(true);
         let show = unsafe {
             let target = live_hwnd.0 as HWND;
             let owner = main_hwnd.0 as HWND;
             SetWindowLongPtrW(target, GWLP_HWNDPARENT, owner as isize);
+            let ex = GetWindowLongPtrW(target, GWL_EXSTYLE);
+            let want_ex = ex | (WS_EX_TRANSPARENT as isize) | (WS_EX_NOACTIVATE as isize);
+            if ex != want_ex {
+                SetWindowLongPtrW(target, GWL_EXSTYLE, want_ex);
+            }
             visible && w > 0 && h > 0 && !owner.is_null() && IsIconic(owner) == 0
         };
         if show {
@@ -409,21 +449,21 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
         }
       }
       if (!best) return;
+      best.removeAttribute('controls');
+      best.controls = false;
       best.muted = false;
-      best.volume = 1.0;
-      if (best.paused) {
+      if (best.paused && !window.__solisManualPaused) {
         var p = best.play();
         if (p && p.catch) p.catch(function(){ best.muted = true; best.play().catch(function(){}); });
       }
       if (!document.getElementById('__solis_live_fs_style')) {
         var st = document.createElement('style');
         st.id = '__solis_live_fs_style';
-        st.textContent = 'html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;} .__solis_live_target{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;background:#000!important;z-index:2147483647!important;}';
+        st.textContent = 'html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;} .__solis_live_target{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;background:#000!important;z-index:2147483647!important;pointer-events:none!important;} video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0!important;}';
         (document.head || document.documentElement).appendChild(st);
       }
       if (!best.classList.contains('__solis_live_target')) {
         best.classList.add('__solis_live_target');
-        best.setAttribute('controls', 'controls');
       }
       var el = best.parentElement;
       while (el && el !== document.body && el !== document.documentElement) {
@@ -440,7 +480,7 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
   window.addEventListener('load', maximizeVideo);
 })();
 "#;
-    WebviewWindowBuilder::new(app, LIVE_WEBVIEW_LABEL, WebviewUrl::External(parsed))
+    let win = WebviewWindowBuilder::new(app, LIVE_WEBVIEW_LABEL, WebviewUrl::External(parsed))
         .title(&win_title)
         .decorations(false)
         .skip_taskbar(true)
@@ -450,6 +490,7 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
         .initialization_script(fullscreen_video_script)
         .build()
         .map_err(|e| anyhow!("无法创建网页直播播放视图: {e}"))?;
+    let _ = win.set_ignore_cursor_events(true);
     let (vx, vy, vw, vh, vis) = crate::mpv_host::get_last_viewport_rect();
     if vis && vw > 0 && vh > 0 {
         sync_live_webview_viewport(app, vx, vy, vw, vh, true);
