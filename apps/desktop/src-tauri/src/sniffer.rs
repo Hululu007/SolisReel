@@ -331,8 +331,7 @@ pub fn sync_live_webview_viewport(
         use windows_sys::Win32::Foundation::{HWND, POINT};
         use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            IsIconic, SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, GWLP_HWNDPARENT, HWND_TOP,
-            SWP_NOACTIVATE, SW_HIDE, SW_SHOWNA,
+            IsIconic, SetWindowLongPtrW, GWLP_HWNDPARENT,
         };
         let Some(live_win) = app.get_webview_window(LIVE_WEBVIEW_LABEL) else {
             return;
@@ -342,19 +341,27 @@ pub fn sync_live_webview_viewport(
         };
         let Ok(live_hwnd) = live_win.hwnd() else { return; };
         let Ok(main_hwnd) = main_win.hwnd() else { return; };
-        unsafe {
+        let show = unsafe {
             let target = live_hwnd.0 as HWND;
             let owner = main_hwnd.0 as HWND;
             SetWindowLongPtrW(target, GWLP_HWNDPARENT, owner as isize);
-            let show = visible && w > 0 && h > 0 && !owner.is_null() && IsIconic(owner) == 0;
-            if show {
-                let mut pt = POINT { x, y };
-                ClientToScreen(owner, &mut pt);
-                ShowWindowAsync(target, SW_SHOWNA);
-                SetWindowPos(target, HWND_TOP, pt.x, pt.y, w, h, SWP_NOACTIVATE);
-            } else {
-                ShowWindowAsync(target, SW_HIDE);
+            visible && w > 0 && h > 0 && !owner.is_null() && IsIconic(owner) == 0
+        };
+        if show {
+            let mut pt = POINT { x, y };
+            unsafe {
+                ClientToScreen(main_hwnd.0 as HWND, &mut pt);
             }
+            let _ = live_win.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
+                pt.x, pt.y,
+            )));
+            let _ = live_win.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
+                w.max(1) as u32,
+                h.max(1) as u32,
+            )));
+            let _ = live_win.show();
+        } else {
+            let _ = live_win.hide();
         }
     }
 }
