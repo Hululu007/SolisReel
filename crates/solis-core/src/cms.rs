@@ -2578,7 +2578,7 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
         if line.is_empty() || line.to_ascii_uppercase().starts_with("#EXTM3U") {
             continue;
         }
-        if line.len() >= 8 && line[..8].eq_ignore_ascii_case("#EXTINF:") {
+        if line.as_bytes().get(..8).is_some_and(|b| b.eq_ignore_ascii_case(b"#EXTINF:")) {
             pending_group = line
                 .split("group-title=\"")
                 .nth(1)
