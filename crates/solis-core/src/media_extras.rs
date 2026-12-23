@@ -1719,10 +1719,11 @@ pub async fn fetch_music_visuals_with_hint(
     );
 
     let mut all_cands: Vec<MusicLyricAlternative> = Vec::new();
-    for item in [kg_opt, qq_opt, kw_opt, ne_opt, mg_opt].into_iter().flatten() {
-        // 优先从网易云/QQ/咪咕/酷我补全高清专辑海报
-        if result.poster_url.is_empty() && !item.poster_url.is_empty() {
-            result.poster_url = item.poster_url.clone();
+    let mut best_hd_poster = String::new();
+    // 优先级：网易云 > QQ > 咪咕 > 酷我 > 酷狗，确保拿到的是真实单曲专辑封面而不是榜单通用图标
+    for item in [ne_opt, qq_opt, mg_opt, kw_opt, kg_opt].into_iter().flatten() {
+        if best_hd_poster.is_empty() && item.poster_url.starts_with("http") {
+            best_hd_poster = item.poster_url.clone();
         }
         if !item.lyrics.is_empty() {
             all_cands.push(item);
@@ -1770,15 +1771,9 @@ pub async fn fetch_music_visuals_with_hint(
 
     all_cands.sort_by(|a, b| b.score.cmp(&a.score));
 
-    // 从任一含高清海报的候选中补全封面（优先网易云 / QQ / 咪咕）
-    if result.poster_url.is_empty() || !result.poster_url.starts_with("http") {
-        if let Some(pic) = all_cands
-            .iter()
-            .find(|c| c.poster_url.starts_with("http"))
-            .map(|c| c.poster_url.clone())
-        {
-            result.poster_url = pic;
-        }
+    // 始终优先使用匹配到的真实单曲高清专辑封面覆盖榜单默认 fallback_poster
+    if !best_hd_poster.is_empty() {
+        result.poster_url = best_hd_poster.clone();
     }
 
     if let Some(best) = all_cands.first().cloned() {
