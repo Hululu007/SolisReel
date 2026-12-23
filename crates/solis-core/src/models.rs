@@ -348,6 +348,14 @@ pub struct PlayerTelemetry {
     pub video_width: i64,
     pub video_height: i64,
     pub video_codec: String,
+    #[serde(default)]
+    pub audio_codec: String,
+    #[serde(default)]
+    pub audio_sample_rate: i64,
+    #[serde(default)]
+    pub audio_bitrate: i64,
+    #[serde(default)]
+    pub audio_format: String,
     pub estimated_vf_fps: f64,
     pub demuxer_cache_duration: f64,
     pub volume: f64,

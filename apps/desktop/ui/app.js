@@ -3049,7 +3049,26 @@ async function startPlayback(req, episodeList = []) {
     const matchedRoutes = (state.detail && state.detail.vod_id === req.vod_id && state.detail.source_id === req.source_id && Array.isArray(state.detail.routes) && state.detail.routes.length > 0)
       ? state.detail.routes
       : (prevCtx?.req?.vod_id === req.vod_id && prevCtx?.req?.source_id === req.source_id && Array.isArray(prevCtx?.routes) ? prevCtx.routes : []);
-    state.playerContext = { req, episodeList, routes: matchedRoutes };
+    const sameTrack = Boolean(
+      prevCtx?.req &&
+      prevCtx.req.vod_id === req.vod_id &&
+      prevCtx.req.source_id === req.source_id &&
+      Number(prevCtx.req.episode_index || 0) === Number(req.episode_index || 0) &&
+      String(prevCtx.req.episode_name || '') === String(req.episode_name || '')
+    );
+    const parsedLx = _parseLxQualityMeta(req?.url, req?.route_name);
+    state.playerContext = {
+      req,
+      episodeList,
+      routes: matchedRoutes,
+      requestedQualityKey: parsedLx.qualityKey,
+      actualQualityKey: parsedLx.qualityKey,
+      actualQualityLabel: parsedLx.qualityLabel,
+      trackSupportedQualities: parsedLx.supportedQualities,
+      unavailableQualities: sameTrack && prevCtx?.unavailableQualities instanceof Set
+        ? new Set(prevCtx.unavailableQualities)
+        : new Set(),
+    };
 
     $('player-title-text').textContent = req.vod_name;
     $('player-episode-text').textContent = `${req.route_name} · ${req.episode_name}`;
@@ -3074,6 +3093,9 @@ async function startPlayback(req, episodeList = []) {
     if (playRes && (playRes.relay_url || playRes.effective_url || playRes.stream_url)) {
       state.playerContext.relayUrl = playRes.relay_url || playRes.effective_url || playRes.stream_url;
       state.playerContext.effectiveUrl = playRes.effective_url || playRes.stream_url || '';
+    }
+    if (playRes && (playRes.actual_quality || (Array.isArray(playRes.failed_qualities) && playRes.failed_qualities.length))) {
+      _applyResolvedMusicQuality(state.playerContext, playRes.actual_quality, playRes.failed_qualities);
     }
     state.currentPlayUrl = state.playerContext.relayUrl || state.playerContext.effectiveUrl || req.url || '';
     if (state.currentPlayUrl) state.lastPlayUrl = state.currentPlayUrl;
@@ -6984,6 +7006,9 @@ function updateMusicVisualFromTelemetry(t) {
     }
     return;
   }
+  if (state.audioVisualMode && typeof _syncDesktopAudioQualityFromTelemetry === 'function') {
+    _syncDesktopAudioQualityFromTelemetry(t);
+  }
   const hasVideo = Number(t.video_width || 0) > 0 && Number(t.video_height || 0) > 0;
   if (hasVideo) {
     state.bgMusicActive = false;
@@ -8814,6 +8839,181 @@ function playDesktopMusicAdjacent(dir = 1, isAutoEnd = false) {
   startPlayback(nextReq, list);
 }
 
+function _normalizeDesktopQualityKey(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return '';
+  if (s === 'master' || s.includes('母带')) return 'master';
+  if (s === 'atmos_plus' || s.includes('全景声+')) return 'atmos_plus';
+  if (s === 'atmos' || s.includes('全景声')) return 'atmos';
+  if (s === 'flac24bit' || s === 'hires' || s.includes('hi-res') || s.includes('hires') || s.includes('24bit')) return 'hires';
+  if (s === 'flac' || s.includes('flac') || s.includes('无损')) return 'flac';
+  if (s === '320k' || s.includes('320') || s.includes('高品')) return '320k';
+  if (s === '128k' || s.includes('128') || s.includes('标准')) return '128k';
+  return s;
+}
+
+function _formatDesktopQualityLabel(rawKey) {
+  const k = _normalizeDesktopQualityKey(rawKey);
+  if (k === 'master') return '母带';
+  if (k === 'atmos_plus') return '全景声+';
+  if (k === 'atmos') return '全景声';
+  if (k === 'hires') return 'Hi-Res';
+  if (k === 'flac') return 'FLAC';
+  if (k === '320k') return '320K';
+  if (k === '128k') return '128K';
+  return String(rawKey || '').trim().toUpperCase();
+}
+
+function _extractDesktopRouteQualityKey(routeName) {
+  const s = String(routeName || '').trim().toLowerCase();
+  if (!s) return null;
+  if (s.includes('母带') || s.includes('master')) return 'master';
+  if (s.includes('全景声+') || s.includes('atmos_plus')) return 'atmos_plus';
+  if (s.includes('全景声') || s.includes('atmos')) return 'atmos';
+  if (s.includes('hi-res') || s.includes('hires') || s.includes('flac24')) return 'hires';
+  if (s.includes('flac') || s.includes('无损')) return 'flac';
+  if (s.includes('320k') || s.includes('320') || s.includes('高品')) return '320k';
+  if (s.includes('128k') || s.includes('128') || s.includes('标准')) return '128k';
+  return null;
+}
+
+function _parseLxQualityMeta(rawUrl, routeName) {
+  const out = { qualityKey: _extractDesktopRouteQualityKey(routeName) || '', qualityLabel: '', supportedQualities: new Set() };
+  const trimmed = String(rawUrl || '').trim();
+  if (trimmed.toLowerCase().startsWith('lxplay://')) {
+    try {
+      const b64 = trimmed.slice('lxplay://'.length).trim().replace(/-/g, '+').replace(/_/g, '/');
+      const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+      const bin = atob(b64 + pad);
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      const spec = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+      const qk = _normalizeDesktopQualityKey(spec?.quality || routeName || '');
+      if (qk) {
+        out.qualityKey = qk;
+        out.qualityLabel = _formatDesktopQualityLabel(qk);
+      }
+      const typesObj = spec?.musicInfo?._types;
+      if (typesObj && typeof typesObj === 'object') {
+        Object.keys(typesObj).forEach((k) => {
+          if (typesObj[k] != null) {
+            const nk = _normalizeDesktopQualityKey(k);
+            if (nk) out.supportedQualities.add(nk);
+          }
+        });
+      }
+    } catch (_) {}
+  }
+  if (!out.qualityLabel && out.qualityKey) {
+    out.qualityLabel = _formatDesktopQualityLabel(out.qualityKey);
+  }
+  return out;
+}
+
+function _applyResolvedMusicQuality(ctx, actualQuality, failedQualities) {
+  if (!ctx) return;
+  if (!(ctx.unavailableQualities instanceof Set)) ctx.unavailableQualities = new Set();
+  const normActual = _normalizeDesktopQualityKey(actualQuality);
+  if (Array.isArray(failedQualities)) {
+    failedQualities.forEach((f) => {
+      const nf = _normalizeDesktopQualityKey(f);
+      if (nf && nf !== normActual) ctx.unavailableQualities.add(nf);
+    });
+  }
+  if (normActual) {
+    ctx.actualQualityKey = normActual;
+    ctx.actualQualityLabel = _formatDesktopQualityLabel(normActual);
+    const matched = (ctx.routes || []).find((r) => _extractDesktopRouteQualityKey(r?.name) === normActual);
+    if (matched && ctx.req && matched.name !== ctx.req.route_name) {
+      ctx.req.route_name = matched.name;
+    }
+  }
+  refreshDesktopMusicControls();
+}
+
+function _syncDesktopAudioQualityFromTelemetry(t) {
+  const ctx = state.playerContext;
+  if (!ctx || !t) return;
+  const codecRaw = String(t.audio_codec || '').trim().toLowerCase();
+  const sr = Number(t.audio_sample_rate || 0);
+  const br = Number(t.audio_bitrate || 0);
+  const fmtRaw = String(t.audio_format || '').trim().toLowerCase();
+  const urlClean = String(ctx.effectiveUrl || ctx.relayUrl || '').toLowerCase().split('?')[0].split('#')[0];
+  const urlExt = urlClean.includes('.') ? urlClean.split('.').pop() : '';
+
+  const isLossless = codecRaw.includes('flac') || codecRaw.includes('alac') || codecRaw.includes('pcm') ||
+    codecRaw.includes('wav') || urlExt === 'flac' || urlExt === 'wav' || urlExt === 'ape';
+  const isLossy = codecRaw.includes('mp3') || codecRaw.includes('mpeg') || codecRaw.includes('aac') ||
+    codecRaw.includes('opus') || codecRaw.includes('vorbis') ||
+    urlExt === 'mp3' || urlExt === 'm4a' || urlExt === 'aac' || urlExt === 'ogg' || urlExt === 'opus';
+  if (!isLossless && !isLossy) return;
+
+  const bitDepth = fmtRaw.includes('32') || fmtRaw.includes('float') ? 32
+    : fmtRaw.includes('24') ? 24
+    : fmtRaw.includes('16') ? 16 : 0;
+  const fallbackKey = ctx.actualQualityKey || ctx.requestedQualityKey || '';
+  let detectedKey = '';
+  let newLabel = '';
+
+  if (isLossless) {
+    const isHiRes = sr > 48000 || bitDepth >= 24;
+    detectedKey = (fallbackKey === 'master' && isHiRes) ? 'master' : (isHiRes ? 'hires' : 'flac');
+    const baseTag = detectedKey === 'master' ? '母带' : (detectedKey === 'hires' ? 'Hi-Res' : 'FLAC');
+    const srStr = sr > 0 ? (sr % 1000 === 0 ? `${sr / 1000}kHz` : `${(sr / 1000).toFixed(1)}kHz`) : '';
+    const bdStr = bitDepth > 0 ? `${bitDepth}bit` : '';
+    const specStr = [srStr, bdStr].filter(Boolean).join('/');
+    newLabel = specStr ? `${baseTag} · ${specStr}` : baseTag;
+  } else {
+    const codec = (codecRaw.includes('mp3') || codecRaw.includes('mpeg') || urlExt === 'mp3') ? 'MP3'
+      : (codecRaw.includes('aac') || urlExt === 'm4a' || urlExt === 'aac') ? 'AAC'
+      : (codecRaw.includes('opus') || urlExt === 'opus') ? 'OPUS'
+      : (codecRaw.includes('vorbis') || urlExt === 'ogg') ? 'OGG' : '音频';
+    const kbps = br > 0 ? Math.round(br / 1000) : (fallbackKey === '320k' ? 320 : fallbackKey === '128k' ? 128 : 0);
+    detectedKey = kbps >= 256 ? '320k' : '128k';
+    newLabel = kbps > 0 ? `${codec} ${kbps}K` : codec;
+  }
+
+  let changed = false;
+  if (newLabel && ctx.actualQualityLabel !== newLabel) {
+    ctx.actualQualityLabel = newLabel;
+    changed = true;
+  }
+  if (detectedKey && ctx.actualQualityKey !== detectedKey) {
+    ctx.actualQualityKey = detectedKey;
+    changed = true;
+  }
+  if (isLossy && ['master', 'atmos_plus', 'atmos', 'hires', 'flac'].includes(ctx.requestedQualityKey)) {
+    if (!(ctx.unavailableQualities instanceof Set)) ctx.unavailableQualities = new Set();
+    const beforeSize = ctx.unavailableQualities.size;
+    ctx.unavailableQualities.add(ctx.requestedQualityKey);
+    if (ctx.requestedQualityKey === 'master') { ctx.unavailableQualities.add('hires'); ctx.unavailableQualities.add('flac'); }
+    if (ctx.requestedQualityKey === 'hires') ctx.unavailableQualities.add('flac');
+    if (ctx.unavailableQualities.size !== beforeSize) changed = true;
+  }
+  const matched = (ctx.routes || []).find((r) => _extractDesktopRouteQualityKey(r?.name) === detectedKey);
+  if (matched && ctx.req && matched.name !== ctx.req.route_name) {
+    ctx.req.route_name = matched.name;
+    changed = true;
+  }
+  if (changed) refreshDesktopMusicControls();
+}
+
+function getAvailableDesktopMusicRoutes(ctx) {
+  const all = Array.isArray(ctx?.routes) ? ctx.routes.filter((r) => Array.isArray(r?.episodes) && r.episodes.length > 0) : [];
+  if (all.length === 0) return [];
+  const curRoute = String(ctx?.req?.route_name || '').trim();
+  const unavail = ctx?.unavailableQualities instanceof Set ? ctx.unavailableQualities : new Set();
+  const supported = ctx?.trackSupportedQualities instanceof Set ? ctx.trackSupportedQualities : new Set();
+  const filtered = all.filter((r) => {
+    const qk = _extractDesktopRouteQualityKey(r?.name);
+    if (!qk) return true;
+    if (r.name === curRoute) return true;
+    if (unavail.has(qk)) return false;
+    if (supported.size > 0 && !supported.has(qk)) return false;
+    return true;
+  });
+  return filtered.length > 0 ? filtered : all;
+}
+
 function refreshDesktopMusicControls() {
   _updateDesktopPlayModeBtn();
   const listBtn = $('btn-music-queue');
@@ -8825,15 +9025,17 @@ function refreshDesktopMusicControls() {
   const qBtn = $('btn-music-quality');
   if (!qBtn) return;
   const ctx = state.playerContext;
-  const routes = Array.isArray(ctx?.routes) ? ctx.routes.filter((r) => Array.isArray(r?.episodes) && r.episodes.length > 0) : [];
+  const routes = getAvailableDesktopMusicRoutes(ctx);
   const curRoute = String(ctx?.req?.route_name || routes[0]?.name || '').trim();
-  if (!curRoute && routes.length === 0) {
+  const displayQuality = String(ctx?.actualQualityLabel || '').trim() || curRoute;
+  if (!displayQuality && routes.length === 0) {
     qBtn.classList.add('hidden');
     return;
   }
   qBtn.classList.remove('hidden');
-  qBtn.textContent = routes.length > 1 ? `音质·${curRoute} ▾` : `音质·${curRoute}`;
+  qBtn.textContent = routes.length > 1 ? `音质·${displayQuality} ▾` : `音质·${displayQuality}`;
   qBtn.classList.toggle('active', routes.length > 1);
+  qBtn.disabled = routes.length <= 1;
 }
 
 function toggleDesktopMusicQualityMenu(anchorBtn) {
@@ -8843,11 +9045,8 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
     return;
   }
   const ctx = state.playerContext;
-  const routes = Array.isArray(ctx?.routes) ? ctx.routes.filter((r) => Array.isArray(r?.episodes) && r.episodes.length > 0) : [];
-  if (routes.length <= 1) {
-    showToast('当前曲目暂无其他可选音质/线路', 1800);
-    return;
-  }
+  const routes = getAvailableDesktopMusicRoutes(ctx);
+  if (routes.length <= 1) return;
   const curRouteName = String(ctx?.req?.route_name || '').trim();
   const curEpName = String(ctx?.req?.episode_name || '').trim();
   const curEpIdx = Math.max(0, Number(ctx?.req?.episode_index || 0));
@@ -8863,7 +9062,8 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
     const opt = document.createElement('button');
     opt.type = 'button';
     opt.className = 'music-quality-opt' + (route.name === curRouteName ? ' active' : '');
-    opt.textContent = route.name === curRouteName ? `${route.name}（当前）` : route.name;
+    const actualTag = route.name === curRouteName && ctx?.actualQualityLabel ? ` · ${ctx.actualQualityLabel}` : '';
+    opt.textContent = route.name === curRouteName ? `${route.name}${actualTag}（当前）` : route.name;
     opt.onclick = () => {
       menu.remove();
       if (route.name === curRouteName) return;

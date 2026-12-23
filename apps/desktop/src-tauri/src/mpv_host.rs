@@ -1595,6 +1595,19 @@ impl MpvHost {
             .get_prop_string("video-codec")
             .unwrap_or_default()
             .to_uppercase();
+        t.audio_codec = inst
+            .get_prop_string("audio-codec-name")
+            .unwrap_or_default()
+            .to_uppercase();
+        t.audio_sample_rate = inst.get_prop_i64("audio-params/samplerate").unwrap_or(0);
+        t.audio_bitrate = inst
+            .get_prop_double("audio-bitrate")
+            .map(|v| v.round() as i64)
+            .or_else(|| inst.get_prop_i64("audio-bitrate"))
+            .unwrap_or(0);
+        t.audio_format = inst
+            .get_prop_string("audio-params/format")
+            .unwrap_or_default();
         t.estimated_vf_fps = inst
             .get_prop_double("estimated-vf-fps")
             .or_else(|| inst.get_prop_double("container-fps"))

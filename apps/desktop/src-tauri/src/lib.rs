@@ -329,6 +329,10 @@ pub struct PlayResponse {
     pub relay_url: String,
     pub start_pos_secs: f64,
     pub effective_url: String,
+    #[serde(default)]
+    pub actual_quality: String,
+    #[serde(default)]
+    pub failed_qualities: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -800,6 +804,35 @@ async fn player_play(
             }
         }
     }
+    let mut actual_quality = String::new();
+    let mut failed_qualities: Vec<String> = Vec::new();
+    let internal_keys: Vec<String> = req
+        .custom_headers
+        .keys()
+        .filter(|k| {
+            let lk = k.to_ascii_lowercase();
+            lk == "x-solis-actual-quality"
+                || lk == "x-solis-requested-quality"
+                || lk == "x-solis-failed-qualities"
+        })
+        .cloned()
+        .collect();
+    for k in internal_keys {
+        if let Some(val) = req.custom_headers.remove(&k) {
+            match k.to_ascii_lowercase().as_str() {
+                "x-solis-actual-quality" => actual_quality = val.trim().to_string(),
+                "x-solis-failed-qualities" => {
+                    failed_qualities = val
+                        .split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                }
+                _ => {}
+            }
+        }
+    }
+
     let lower_resolved = req.url.to_ascii_lowercase();
     // 适配 Newbox_webview.txt 等直播源中的 webview:// 与 video:// 网页直播协议：
     // 央视频/地方台官网采用浏览器 JS/WASM 实时解密流，直接抽 m3u8 喂 libmpv 会绿屏/灰屏；
@@ -830,6 +863,8 @@ async fn player_play(
             relay_url: stripped.clone(),
             start_pos_secs: 0.0,
             effective_url: stripped,
+            actual_quality: String::new(),
+            failed_qualities: Vec::new(),
         });
     }
     sniffer::close_live_webview(&app);
@@ -1110,6 +1145,8 @@ if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custo
         relay_url: playback_url,
         start_pos_secs: start_pos,
         effective_url: req.url,
+        actual_quality,
+        failed_qualities,
     })
 }
 
