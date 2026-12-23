@@ -523,8 +523,13 @@ async fn player_set_viewport(
     let show_hud = hud_visible.unwrap_or(true);
     let _ = window.run_on_main_thread(move || {
         let state = win_handle.state::<AppState>();
-        state.mpv.set_viewport(x, y, w, h, visible, show_hud);
-        sniffer::sync_live_webview_viewport(win_handle.app_handle(), x, y, w, h, visible);
+        if sniffer::is_live_webview_active(win_handle.app_handle()) {
+            // 网页直播模式下强制隐藏 libmpv 黑色宿主窗口，防止其抢占 HWND_TOP 遮挡 WebView2 画面
+            state.mpv.set_viewport(0, 0, 1, 1, false, true);
+            sniffer::sync_live_webview_viewport(win_handle.app_handle(), x, y, w, h, visible);
+        } else {
+            state.mpv.set_viewport(x, y, w, h, visible, show_hud);
+        }
         let _ = tx.send(());
     });
     let _ = rx.await;
@@ -3990,26 +3995,28 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
                 #[cfg(windows)]
                 {
                     let state = window.state::<AppState>();
-                    if let Ok(guard) = state.embedded_hwnd.try_read() {
+                    if sniffer::is_live_webview_active(window.app_handle()) {
+                        let (vx, vy, vw, vh, vis) = mpv_host::get_last_viewport_rect();
+                        sniffer::sync_live_webview_viewport(window.app_handle(), vx, vy, vw, vh, vis);
+                    } else if let Ok(guard) = state.embedded_hwnd.try_read() {
                         if let Some(hwnd) = *guard {
                             mpv_host::sync_embedded_position(hwnd);
                         }
-                    };
-                    let (vx, vy, vw, vh, vis) = mpv_host::get_last_viewport_rect();
-                    sniffer::sync_live_webview_viewport(window.app_handle(), vx, vy, vw, vh, vis);
+                    }
                 }
             }
             tauri::WindowEvent::Resized(_) => {
                 let state = window.state::<AppState>();
                 #[cfg(windows)]
                 {
-                    if let Ok(guard) = state.embedded_hwnd.try_read() {
+                    if sniffer::is_live_webview_active(window.app_handle()) {
+                        let (vx, vy, vw, vh, vis) = mpv_host::get_last_viewport_rect();
+                        sniffer::sync_live_webview_viewport(window.app_handle(), vx, vy, vw, vh, vis);
+                    } else if let Ok(guard) = state.embedded_hwnd.try_read() {
                         if let Some(hwnd) = *guard {
                             mpv_host::sync_embedded_position(hwnd);
                         }
-                    };
-                    let (vx, vy, vw, vh, vis) = mpv_host::get_last_viewport_rect();
-                    sniffer::sync_live_webview_viewport(window.app_handle(), vx, vy, vw, vh, vis);
+                    }
                 }
                 if state.startup_instant.elapsed().as_millis() >= 1200
                     && !window.is_fullscreen().unwrap_or(false)

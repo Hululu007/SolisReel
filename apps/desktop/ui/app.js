@@ -739,14 +739,14 @@ function isPlayerInputFocused() {
 function schedulePlayerHudAutoHide() {
   clearPlayerHudTimer();
   if (state.currentView !== 'player') return;
-  if (state.audioVisualMode) return;
   if (state.drawerOpen || state.seeking || isPlayerInputFocused() || document.body.classList.contains('player-clean-hud')) return;
+  const delayMs = state.audioVisualMode ? 3500 : 5000;
   state.hudHideTimer = setTimeout(() => {
-    if (state.currentView !== 'player' || state.audioVisualMode || state.drawerOpen || state.seeking || isPlayerInputFocused()) return;
+    if (state.currentView !== 'player' || state.drawerOpen || state.seeking || isPlayerInputFocused()) return;
     closePlayerPopover();
     state.hudHiddenAt = Date.now(); document.body.classList.add('player-hud-hidden');
     requestAnimationFrame(() => syncViewportToNative());
-  }, 5000);
+  }, delayMs);
 }
 
 function wakePlayerHud() {
@@ -3097,6 +3097,8 @@ async function startPlayback(req, episodeList = []) {
 }
 
 function renderDrawerEpisodes(episodes, activeIdx, previewRouteName = null) {
+  const epLabel = $('drawer-episode-label');
+  if (epLabel) epLabel.textContent = state.audioVisualMode ? '歌曲列表' : '剧集选集';
   const routeBox = $('drawer-route-list');
   const ctx = state.playerContext;
   const routes = Array.isArray(ctx?.routes) ? ctx.routes.filter((r) => Array.isArray(r?.episodes) && r.episodes.length > 0) : [];
@@ -8818,7 +8820,7 @@ function refreshDesktopMusicControls() {
   if (listBtn) {
     const eps = Array.isArray(state.playerContext?.episodeList) ? state.playerContext.episodeList : [];
     const cur = Math.max(0, Number(state.playerContext?.req?.episode_index || 0)) + 1;
-    listBtn.textContent = eps.length > 0 ? `列表 (${cur}/${eps.length})` : '列表';
+    listBtn.textContent = eps.length > 0 ? `播放列表 (${cur}/${eps.length})` : '播放列表';
   }
   const qBtn = $('btn-music-quality');
   if (!qBtn) return;
@@ -8914,6 +8916,8 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
       if (headerTitle) {
         headerTitle.textContent = eps.length > 0 ? `播放列表 (${eps.length})` : '播放列表';
       }
+      const epLabel = $('drawer-episode-label');
+      if (epLabel) epLabel.textContent = state.audioVisualMode ? '歌曲列表' : '剧集选集';
       if (typeof renderDrawerEpisodes === 'function') {
         renderDrawerEpisodes(eps, curIdx);
       }
@@ -8923,6 +8927,15 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
           const activeBtn = $('drawer-episode-list')?.querySelector('.ep-btn.active');
           activeBtn?.scrollIntoView({ block: 'center', behavior: 'auto' });
         });
+      }
+    });
+    // 音乐模式点击播放列表弹窗外部自动关闭
+    document.addEventListener('click', (ev) => {
+      if (!state.audioVisualMode || !state.drawerOpen) return;
+      const drawer = $('player-drawer');
+      const queueBtn = $('btn-music-queue');
+      if (drawer && !drawer.contains(ev.target) && ev.target !== queueBtn && !queueBtn?.contains(ev.target)) {
+        toggleDrawer(false);
       }
     });
     _updateDesktopPlayModeBtn();

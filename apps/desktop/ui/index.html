@@ -265,6 +265,7 @@
               </div>
             </div>
             <div class="player-top-right">
+              <button id="btn-music-queue" class="music-top-queue-btn" type="button" title="打开播放列表弹窗">播放列表</button>
               <button id="btn-bar-sleep" class="hud-svg-btn" title="睡眠定时">
                 <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span class="hud-label">定时</span>
               </button>
@@ -297,8 +298,6 @@
                         <button id="btn-music-play-mode" class="music-pill-btn" type="button" title="切换播放顺序（顺序 / 单曲 / 随机）">顺序</button>
                         <button id="btn-music-quality" class="music-pill-btn hidden" type="button" title="切换音质 / 线路">音质</button>
                         <button id="btn-music-viz-toggle" class="music-pill-btn active" type="button" title="切换动态频谱特效">频谱·律动</button>
-                        <button id="btn-music-queue" class="music-pill-btn" type="button" title="展开/收起完整播放列表">列表</button>
-                        <button id="btn-music-minimize" class="music-pill-btn" type="button" title="收起到后台迷你播放条继续听歌">收起后台</button>
                       </div>
                     </div>
                     <div class="music-transport-controls">
@@ -338,9 +337,9 @@
               </div>
     
               <div class="drawer-section drawer-episodes-wrap">
-                <label class="drawer-label">播放线路</label>
+                <label id="drawer-route-label" class="drawer-label">播放线路</label>
                 <div id="drawer-route-list" class="drawer-routes hidden"></div>
-                <label class="drawer-label">剧集选集</label>
+                <label id="drawer-episode-label" class="drawer-label">剧集选集</label>
                 <div id="drawer-episode-list" class="drawer-episodes"></div>
               </div>
             </aside>

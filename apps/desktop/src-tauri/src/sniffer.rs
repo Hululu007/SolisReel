@@ -312,6 +312,10 @@ fn build_sniffer_script(session_id: &str, callback_base: &str) -> Result<String>
 
 const LIVE_WEBVIEW_LABEL: &str = "live-webview-player";
 
+pub fn is_live_webview_active(app: &AppHandle) -> bool {
+    app.get_webview_window(LIVE_WEBVIEW_LABEL).is_some()
+}
+
 pub fn close_live_webview(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(LIVE_WEBVIEW_LABEL) {
         let _ = win.close();
@@ -331,7 +335,8 @@ pub fn sync_live_webview_viewport(
         use windows_sys::Win32::Foundation::{HWND, POINT};
         use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            IsIconic, SetWindowLongPtrW, GWLP_HWNDPARENT,
+            IsIconic, SetWindowLongPtrW, SetWindowPos, GWLP_HWNDPARENT, HWND_TOP, SWP_NOACTIVATE,
+            SWP_SHOWWINDOW,
         };
         let Some(live_win) = app.get_webview_window(LIVE_WEBVIEW_LABEL) else {
             return;
@@ -360,6 +365,17 @@ pub fn sync_live_webview_viewport(
                 h.max(1) as u32,
             )));
             let _ = live_win.show();
+            unsafe {
+                SetWindowPos(
+                    live_hwnd.0 as HWND,
+                    HWND_TOP,
+                    pt.x,
+                    pt.y,
+                    w.max(1),
+                    h.max(1),
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
         } else {
             let _ = live_win.hide();
         }
@@ -430,7 +446,7 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
         .skip_taskbar(true)
         .shadow(false)
         .resizable(false)
-        .visible(false)
+        .visible(true)
         .initialization_script(fullscreen_video_script)
         .build()
         .map_err(|e| anyhow!("无法创建网页直播播放视图: {e}"))?;
