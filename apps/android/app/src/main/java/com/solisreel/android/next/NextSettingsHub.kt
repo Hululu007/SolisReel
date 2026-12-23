@@ -329,8 +329,8 @@ private fun NextSettingsGroupCard(
                     .then(
                         if (focused) {
                             Modifier
-                                .background(Color(0xFF00E5B0).copy(alpha = 0.24f), rowShape)
-                                .border(2.5.dp, Color.White, rowShape)
+                                .background(Color(0xFF00E5B0).copy(alpha = 0.28f), rowShape)
+                                .border(3.dp, Color.White, rowShape)
                         } else {
                             Modifier
                         }
@@ -349,7 +349,6 @@ private fun NextSettingsGroupCard(
                     .clickable(interactionSource = interactionSource, indication = null) {
                         onSelectSection(item.tabIndex)
                     }
-                    .focusable(interactionSource = interactionSource)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -455,7 +454,7 @@ fun NextSettingsSubHeader(
                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)
                 )
                 .border(
-                    width = if (focused) 2.5.dp else 0.8.dp,
+                    width = if (focused) 3.dp else 0.8.dp,
                     color = if (focused) Color.White else Color.White.copy(alpha = 0.16f),
                     shape = CircleShape
                 )
@@ -470,8 +469,7 @@ fun NextSettingsSubHeader(
                         false
                     }
                 }
-                .clickable(interactionSource = interactionSource, indication = null) { onBack() }
-                .focusable(interactionSource = interactionSource),
+                .clickable(interactionSource = interactionSource, indication = null) { onBack() },
             contentAlignment = Alignment.Center
         ) {
             Icon(

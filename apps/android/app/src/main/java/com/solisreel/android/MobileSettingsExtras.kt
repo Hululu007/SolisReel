@@ -33,12 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.solisreel.android.tv.tvFocusRowToggle
 
 @Composable
 fun FavoritesListSection(onQuickSearch: (String) -> Unit) {
@@ -259,8 +261,19 @@ fun MobilePlayerSettingsCard() {
                 }
             )
 
+            val isTvExtra = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isTvExtra) Modifier
+                            .tvFocusRowToggle(cornerRadius = 12.dp) {
+                                autoNext = !autoNext
+                                PlayerPrefs.setAutoNext(context, autoNext)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                        else Modifier
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -273,12 +286,23 @@ fun MobilePlayerSettingsCard() {
                     onCheckedChange = { checked ->
                         autoNext = checked
                         PlayerPrefs.setAutoNext(context, checked)
-                    }
+                    },
+                    modifier = if (isTvExtra) Modifier.focusProperties { canFocus = false } else Modifier
                 )
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isTvExtra) Modifier
+                            .tvFocusRowToggle(cornerRadius = 12.dp) {
+                                motionEnabled = !motionEnabled
+                                SolisMotionPrefs.setEnabled(context, motionEnabled)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                        else Modifier
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -298,12 +322,23 @@ fun MobilePlayerSettingsCard() {
                     onCheckedChange = { checked ->
                         motionEnabled = checked
                         SolisMotionPrefs.setEnabled(context, checked)
-                    }
+                    },
+                    modifier = if (isTvExtra) Modifier.focusProperties { canFocus = false } else Modifier
                 )
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isTvExtra) Modifier
+                            .tvFocusRowToggle(cornerRadius = 12.dp) {
+                                gesturesEnabled = !gesturesEnabled
+                                PlayerPrefs.setGesturesEnabled(context, gesturesEnabled)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                        else Modifier
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -323,10 +358,12 @@ fun MobilePlayerSettingsCard() {
                     onCheckedChange = { checked ->
                         gesturesEnabled = checked
                         PlayerPrefs.setGesturesEnabled(context, checked)
-                    }
+                    },
+                    modifier = if (isTvExtra) Modifier.focusProperties { canFocus = false } else Modifier
                 )
             }
 
+            if (!isTvExtra) {
             Text(
                 text = "弹幕 API 地址（兼容 danmu_api / 弹弹play）",
                 style = MaterialTheme.typography.labelLarge,
@@ -350,6 +387,7 @@ fun MobilePlayerSettingsCard() {
                 }) {
                     Text("保存")
                 }
+            }
             }
         }
     }

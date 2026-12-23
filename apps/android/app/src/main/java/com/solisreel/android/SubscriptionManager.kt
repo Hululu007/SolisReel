@@ -37,6 +37,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.focus.focusProperties
+import com.solisreel.android.tv.TvMode
+import com.solisreel.android.tv.tvFocusRowToggle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -706,21 +709,43 @@ fun SubscriptionManagerSection(
                                             }
                                         }
 
-                                        Switch(
-                                            checked = item.enabled,
-                                            onCheckedChange = { checked ->
-                                                scope.launch {
-                                                    SolisNative.call(
-                                                        "set_source_enabled",
-                                                        JSONObject()
-                                                            .put("id", item.id)
-                                                            .put("enabled", checked)
-                                                    )
-                                                    reloadAll()
-                                                    onSourcesChanged()
-                                                }
-                                            }
-                                        )
+                                        val isTvSubRow = remember(context) { TvMode.isTv(context) }
+                                        androidx.compose.foundation.layout.Box(
+                                            modifier = if (isTvSubRow) {
+                                                Modifier
+                                                    .tvFocusRowToggle(cornerRadius = 999.dp) {
+                                                        val nextEnabled = !item.enabled
+                                                        scope.launch {
+                                                            SolisNative.call(
+                                                                "set_source_enabled",
+                                                                JSONObject()
+                                                                    .put("id", item.id)
+                                                                    .put("enabled", nextEnabled)
+                                                            )
+                                                            reloadAll()
+                                                            onSourcesChanged()
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            } else Modifier
+                                        ) {
+                                            Switch(
+                                                checked = item.enabled,
+                                                onCheckedChange = { checked ->
+                                                    scope.launch {
+                                                        SolisNative.call(
+                                                            "set_source_enabled",
+                                                            JSONObject()
+                                                                .put("id", item.id)
+                                                                .put("enabled", checked)
+                                                        )
+                                                        reloadAll()
+                                                        onSourcesChanged()
+                                                    }
+                                                },
+                                                modifier = if (isTvSubRow) Modifier.focusProperties { canFocus = false } else Modifier
+                                            )
+                                        }
 
                                         Spacer(modifier = Modifier.width(4.dp))
 

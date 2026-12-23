@@ -481,6 +481,8 @@ fun SolisPillChip(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(50)
+    val context = LocalContext.current
+    val isTv = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val focused by interactionSource.collectIsFocusedAsState()
@@ -510,15 +512,15 @@ fun SolisPillChip(
                             listOf(MaterialTheme.colorScheme.primary, accentEnd)
                         )
                     )
-                    .border(width = 2.5.dp, color = Color.White, shape = shape)
+                    .border(width = 3.dp, color = Color.White, shape = shape)
                 selected -> Modifier.background(
                     Brush.horizontalGradient(
                         listOf(MaterialTheme.colorScheme.primary, accentEnd)
                     )
                 )
                 focused -> Modifier
-                    .background(Color(0xFF10B981).copy(alpha = 0.34f))
-                    .border(width = 2.5.dp, color = Color(0xFF34D399), shape = shape)
+                    .background(Color(0xFF00E5B0))
+                    .border(width = 3.dp, color = Color.White, shape = shape)
                 else -> Modifier
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
                     .border(
@@ -540,7 +542,7 @@ fun SolisPillChip(
         }
         .clickable(
             interactionSource = interactionSource,
-            indication = LocalIndication.current,
+            indication = if (isTv) null else LocalIndication.current,
             role = Role.Button,
             onClick = onClick
         )
@@ -562,9 +564,13 @@ fun SolisPillChip(
         }
         Text(
             text = text,
-            color = if (selected || focused) Color.White else MaterialTheme.colorScheme.onSurface,
+            color = when {
+                focused && !selected -> Color(0xFF042219)
+                selected || focused -> Color.White
+                else -> MaterialTheme.colorScheme.onSurface
+            },
             fontSize = fontSize,
-            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -589,6 +595,8 @@ fun SolisUniformChipGrid(
     verticalSpacing: Dp = 8.dp
 ) {
     val safeCols = columns.coerceAtLeast(1)
+    val context = LocalContext.current
+    val isTv = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
     val rows = items.chunked(safeCols)
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -608,7 +616,7 @@ fun SolisUniformChipGrid(
                     val scale by animateFloatAsState(
                         targetValue = when {
                             pressed -> 0.96f
-                            focused -> 1.05f
+                            focused -> 1.06f
                             else -> 1f
                         },
                         animationSpec = spring(
@@ -620,20 +628,20 @@ fun SolisUniformChipGrid(
                     val bgModifier = when {
                         item.selected && focused -> Modifier
                             .background(MaterialTheme.colorScheme.primary)
-                            .border(2.5.dp, Color.White, shape)
+                            .border(3.dp, Color.White, shape)
                         item.selected -> Modifier
                             .background(MaterialTheme.colorScheme.primaryContainer)
                             .border(1.2.dp, MaterialTheme.colorScheme.primary, shape)
                         focused -> Modifier
-                            .background(Color(0xFF10B981).copy(alpha = 0.28f))
-                            .border(2.5.dp, Color(0xFF34D399), shape)
+                            .background(Color(0xFF00E5B0))
+                            .border(3.dp, Color.White, shape)
                         else -> Modifier
                             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
                             .border(0.9.dp, MaterialTheme.colorScheme.outlineVariant, shape)
                     }
                     val textColor = when {
                         item.selected && focused -> MaterialTheme.colorScheme.onPrimary
-                        focused -> Color.White
+                        focused -> Color(0xFF042219)
                         item.selected -> MaterialTheme.colorScheme.onPrimaryContainer
                         else -> MaterialTheme.colorScheme.onSurface
                     }
@@ -659,7 +667,7 @@ fun SolisUniformChipGrid(
                             }
                             .clickable(
                                 interactionSource = interactionSource,
-                                indication = LocalIndication.current,
+                                indication = if (isTv) null else LocalIndication.current,
                                 role = Role.Button,
                                 onClick = item.onClick
                             )
@@ -673,6 +681,7 @@ fun SolisUniformChipGrid(
                                     .size(10.dp)
                                     .clip(androidx.compose.foundation.shape.CircleShape)
                                     .background(item.dotColor)
+                                    .then(if (focused) Modifier.border(1.2.dp, Color.White, androidx.compose.foundation.shape.CircleShape) else Modifier)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                         }
@@ -680,7 +689,7 @@ fun SolisUniformChipGrid(
                             text = item.label,
                             color = textColor,
                             fontSize = 13.sp,
-                            fontWeight = if (item.selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+                            fontWeight = if (item.selected || focused) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -706,6 +715,8 @@ fun SolisTvActionButton(
     height: androidx.compose.ui.unit.Dp = 36.dp
 ) {
     val shape = RoundedCornerShape(10.dp)
+    val context = LocalContext.current
+    val isTv = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val focused by interactionSource.collectIsFocusedAsState()
@@ -723,7 +734,7 @@ fun SolisTvActionButton(
     )
     val bgColor = when {
         focused && isDestructive -> Color(0xFFEF4444)
-        focused -> Color(0xFF10B981)
+        focused -> Color(0xFF00E5B0)
         isDestructive -> Color(0xFFEF4444).copy(alpha = 0.16f)
         isPositive -> Color(0xFF10B981).copy(alpha = 0.20f)
         isPrimary -> MaterialTheme.colorScheme.primary
@@ -738,7 +749,8 @@ fun SolisTvActionButton(
         else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
     }
     val contentColor = when {
-        focused -> Color.White
+        focused && isDestructive -> Color.White
+        focused -> Color(0xFF042219)
         isDestructive -> Color(0xFFFCA5A5)
         isPositive -> Color(0xFF6EE7B7)
         isPrimary -> Color.White
@@ -754,7 +766,7 @@ fun SolisTvActionButton(
             }
             .clip(shape)
             .background(bgColor)
-            .border(if (focused) 2.5.dp else 1.dp, borderColor, shape)
+            .border(if (focused) 3.dp else 1.dp, borderColor, shape)
             .onKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp &&
                     (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)
@@ -767,7 +779,7 @@ fun SolisTvActionButton(
             }
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                indication = if (isTv) null else LocalIndication.current,
                 role = Role.Button,
                 onClick = onClick
             )
@@ -794,10 +806,17 @@ fun SolisGradientCtaButton(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(25.dp)
+    val context = LocalContext.current
+    val isTv = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val focused by interactionSource.collectIsFocusedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
+        targetValue = when {
+            pressed -> 0.95f
+            focused -> 1.05f
+            else -> 1f
+        },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -817,7 +836,22 @@ fun SolisGradientCtaButton(
                     listOf(MaterialTheme.colorScheme.primary, accentEnd)
                 )
             )
-            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, onClick = onClick),
+            .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
+            .onKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyUp &&
+                    (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)
+                ) {
+                    onClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = if (isTv) null else LocalIndication.current,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (SolisMotionPrefs.enabled) {

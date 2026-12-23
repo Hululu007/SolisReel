@@ -118,6 +118,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import com.solisreel.android.tv.tvFocusRowToggle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -635,6 +636,8 @@ fun SolisTheme(
     val activeTheme = remember(themeName) { resolveSolisTheme(themeName) }
 
     val currentDensity = LocalDensity.current
+    val themeContext = LocalContext.current
+    val isTvTheme = remember(themeContext) { TvMode.isTv(themeContext) }
     CompositionLocalProvider(
         LocalDensity provides Density(
             density = currentDensity.density,
@@ -642,9 +645,19 @@ fun SolisTheme(
         )
     ) {
         MaterialTheme(
-            colorScheme = activeTheme.scheme,
-            content = content
-        )
+            colorScheme = activeTheme.scheme
+        ) {
+            if (isTvTheme) {
+                @Suppress("DEPRECATION")
+                CompositionLocalProvider(
+                    androidx.compose.foundation.LocalIndication provides com.solisreel.android.tv.TvGlobalFocusIndication,
+                    androidx.compose.material3.LocalUseFallbackRippleImplementation provides true,
+                    content = content
+                )
+            } else {
+                content()
+            }
+        }
     }
 }
 
@@ -4106,8 +4119,19 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         var longPressSpd by remember { mutableStateOf(PlayerPrefs.getLongPressSpeed(context)) }
         var seekStepSec by remember { mutableStateOf(PlayerPrefs.getSeekStepSec(context)) }
 
+        val isTvSettingRow = remember(context) { TvMode.isTv(context) }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isTvSettingRow) Modifier
+                        .tvFocusRowToggle(cornerRadius = 12.dp) {
+                            immersiveHome = !immersiveHome
+                            PlayerPrefs.setImmersiveHomeEnabled(context, immersiveHome)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                    else Modifier
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -4120,7 +4144,8 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                 onCheckedChange = {
                     immersiveHome = it
                     PlayerPrefs.setImmersiveHomeEnabled(context, it)
-                }
+                },
+                modifier = if (isTvSettingRow) Modifier.focusProperties { canFocus = false } else Modifier
             )
         }
 
@@ -7422,7 +7447,14 @@ if (showDownloaderPickerDialog) {
                             }
                             // 6. 无痕播放
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (tvPlayerMode) Modifier
+                                            .tvFocusRowToggle(cornerRadius = 10.dp) { incognitoPlay = !incognitoPlay }
+                                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                                        else Modifier.padding(vertical = 4.dp)
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -7431,7 +7463,11 @@ if (showDownloaderPickerDialog) {
                                     Text("无痕播放", fontWeight = FontWeight.Medium)
                                     Text("本次播放不写入观看历史和断点", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Switch(checked = incognitoPlay, onCheckedChange = { incognitoPlay = it })
+                                Switch(
+                                    checked = incognitoPlay,
+                                    onCheckedChange = { incognitoPlay = it },
+                                    modifier = if (tvPlayerMode) Modifier.focusProperties { canFocus = false } else Modifier
+                                )
                             }
                         }
                     },

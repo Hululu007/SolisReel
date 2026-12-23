@@ -9,10 +9,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.FocusInteraction
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -52,19 +58,29 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.solisreel.android.BuildConfig
+import kotlinx.coroutines.launch
 
 object TvMode {
     fun isTv(context: Context): Boolean {
@@ -95,25 +111,187 @@ object TvMode {
         get() = BuildConfig.SOLIS_ABI_TAG
 }
 
+/**
+ * TV 端全局高对比度焦点高亮渲染引擎（通过 LocalIndication + LocalUseFallbackRippleImplementation 注入）：
+ * 自动为全应用所有 Material3 Button / OutlinedButton / TextButton / FilterChip / IconButton /
+ * DropdownMenuItem / Surface(onClick) / AlertDialog / ModalBottomSheet / clickable 元件绘制
+ * 醒目的青绿光晕 + 3dp 纯白圆角焦点框，不增加任何额外焦点节点。
+ */
+object TvGlobalFocusIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode {
+        return TvGlobalFocusIndicationNode(interactionSource)
+    }
+
+    override fun hashCode(): Int = -17017017
+    override fun equals(other: Any?): Boolean = other === this
+}
+
+private class TvGlobalFocusIndicationNode(
+    private val interactionSource: InteractionSource
+) : Modifier.Node(), DrawModifierNode {
+    private var focusCount = 0
+    private var pressCount = 0
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            interactionSource.interactions.collect { interaction ->
+                var changed = false
+                when (interaction) {
+                    is FocusInteraction.Focus -> {
+                        focusCount++
+                        changed = true
+                    }
+                    is FocusInteraction.Unfocus -> {
+                        focusCount = (focusCount - 1).coerceAtLeast(0)
+                        changed = true
+                    }
+                    is PressInteraction.Press -> {
+                        pressCount++
+                        changed = true
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        pressCount = (pressCount - 1).coerceAtLeast(0)
+                        changed = true
+                    }
+                }
+                if (changed) invalidateDraw()
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        val isFocused = focusCount > 0
+        val isPressed = pressCount > 0
+        if (!isFocused && !isPressed) return
+
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return
+
+        val inset = 1.5.dp.toPx()
+        val rectW = (w - inset * 2f).coerceAtLeast(1f)
+        val rectH = (h - inset * 2f).coerceAtLeast(1f)
+        val radiusPx = if (h <= 62.dp.toPx()) {
+            (rectH / 2f).coerceAtMost(24.dp.toPx())
+        } else {
+            12.dp.toPx()
+        }
+        val cr = CornerRadius(radiusPx, radiusPx)
+        val topLeft = Offset(inset, inset)
+        val rectSize = Size(rectW, rectH)
+
+        if (isFocused) {
+            drawRoundRect(
+                color = Color(0x3000E5B0),
+                topLeft = topLeft,
+                size = rectSize,
+                cornerRadius = cr
+            )
+            drawRoundRect(
+                color = Color(0xAA00E5B0),
+                topLeft = topLeft,
+                size = rectSize,
+                cornerRadius = cr,
+                style = Stroke(width = 5.dp.toPx())
+            )
+            drawRoundRect(
+                color = Color.White,
+                topLeft = topLeft,
+                size = rectSize,
+                cornerRadius = cr,
+                style = Stroke(width = 2.8.dp.toPx())
+            )
+        } else if (isPressed) {
+            drawRoundRect(
+                color = Color(0x22FFFFFF),
+                topLeft = topLeft,
+                size = rectSize,
+                cornerRadius = cr
+            )
+        }
+    }
+}
+
+/**
+ * TV 端设置开关行/点击行专用高对比度高亮框架（单焦点节点 + 3dp 纯白粗边框 + 青绿高亮底 + 弹跳缩放）
+ */
+fun Modifier.tvFocusRowToggle(
+    cornerRadius: Dp = 14.dp,
+    onClick: () -> Unit
+): Modifier = composed {
+    val context = LocalContext.current
+    val isTv = remember(context) { TvMode.isTv(context) }
+    if (!isTv) {
+        this.clickable(onClick = onClick)
+    } else {
+        val interactionSource = remember { MutableInteractionSource() }
+        val focusedInt by interactionSource.collectIsFocusedAsState()
+        var focusedMod by remember { mutableStateOf(false) }
+        val focused = focusedInt || focusedMod
+        val scale by animateFloatAsState(
+            targetValue = if (focused) 1.025f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "tvFocusRowScale"
+        )
+        val shape = RoundedCornerShape(cornerRadius)
+        this
+            .scale(scale)
+            .clip(shape)
+            .then(
+                if (focused) {
+                    Modifier
+                        .background(Color(0xFF00E5B0).copy(alpha = 0.24f), shape)
+                        .border(3.dp, Color.White, shape)
+                } else {
+                    Modifier
+                }
+            )
+            .onFocusChanged { focusedMod = it.isFocused || it.hasFocus }
+            .onKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyUp &&
+                    (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)
+                ) {
+                    onClick()
+                    true
+                } else {
+                    false
+                }
+            }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+    }
+}
+
 fun Modifier.tvFocusableCard(
     cornerRadius: Dp = 12.dp,
     focusedScale: Float = 1.045f,
-    focusedBorderColor: Color = Color(0xFF34D399),
+    focusedBorderColor: Color = Color.White,
     onClick: () -> Unit
 ): Modifier = composed {
-    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val focusedInt by interactionSource.collectIsFocusedAsState()
+    var focusedMod by remember { mutableStateOf(false) }
+    val focused = focusedInt || focusedMod
     val scale by animateFloatAsState(
         targetValue = if (focused) focusedScale else 1f,
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
         label = "tvFocusScale"
     )
     val shape = RoundedCornerShape(cornerRadius)
     this
         .scale(scale)
-        .onFocusChanged { focused = it.isFocused }
+        .onFocusChanged { focusedMod = it.isFocused || it.hasFocus }
         .then(
             if (focused) {
-                Modifier.border(2.5.dp, focusedBorderColor, shape)
+                Modifier
+                    .background(Color(0xFF00E5B0).copy(alpha = 0.22f), shape)
+                    .border(3.dp, focusedBorderColor, shape)
             } else {
                 Modifier
             }
@@ -128,8 +306,7 @@ fun Modifier.tvFocusableCard(
                 false
             }
         }
-        .focusable()
-        .clickable(onClick = onClick)
+        .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
 }
 
 data class TvNavItem(
@@ -261,7 +438,10 @@ fun TvSideRail(
                         .scale(focusScale)
                         .clip(RoundedCornerShape(12.dp))
                         .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                        .clickable { onSelectRoute(item.route) }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelectRoute(item.route) }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -337,7 +517,11 @@ fun TvSideRail(
                 .scale(qrScale)
                 .clip(RoundedCornerShape(12.dp))
                 .onFocusChanged { qrFocused = it.isFocused || it.hasFocus }
-                .clickable(onClick = onOpenQrPush)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onOpenQrPush
+                )
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp),
