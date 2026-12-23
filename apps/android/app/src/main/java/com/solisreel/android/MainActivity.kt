@@ -5705,10 +5705,47 @@ fun Media3PlayerOverlay(
             }.getOrDefault(session.directUrl)
         } 
         val obj = resolvedObj ?: JSONObject()
+        val isWebviewLiveScheme = finalUrl.startsWith("webview://", ignoreCase = true) ||
+            finalUrl.startsWith("video://", ignoreCase = true)
+        if (isWebviewLiveScheme) {
+            val strippedPageUrl = finalUrl
+                .replaceFirst(Regex("^(webview|video)://", RegexOption.IGNORE_CASE), "")
+                .trim()
+            if (strippedPageUrl.startsWith("http://", ignoreCase = true) ||
+                strippedPageUrl.startsWith("https://", ignoreCase = true)
+            ) {
+                val sniffHeaders = headerMap.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+                val sniffed = AndroidWebSniffer.sniff(context, strippedPageUrl, sniffHeaders, 15_000L)
+                if (sniffed != null && sniffed.url.isNotBlank()) {
+                    finalUrl = sniffed.url
+                    headerMap.clear()
+                    headerMap.putAll(sniffed.headers)
+                    if (headerMap.keys.none { it.equals("Referer", ignoreCase = true) }) {
+                        headerMap["Referer"] = strippedPageUrl
+                    }
+                    forcedMimeType = when {
+                        finalUrl.lowercase().contains(".m3u8") -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
+                        finalUrl.lowercase().contains(".mpd") -> androidx.media3.common.MimeTypes.APPLICATION_MPD
+                        else -> null
+                    }
+                } else if (session.isLive && liveNextIndexAfterProbe < liveCandidates.size) {
+                    val nextIdx = liveNextIndexAfterProbe
+                    liveAttemptIndex = nextIdx
+                    playErrorMsg = null
+                    isBuffering = true
+                    Toast.makeText(context, "当前网页直播嗅探超时，正在切换备用线路 (${nextIdx + 1}/${liveCandidates.size})", Toast.LENGTH_SHORT).show()
+                    return@LaunchedEffect
+                } else {
+                    playErrorMsg = "网页直播嗅探超时，未捕获到有效视频流，请点击重试或切换其他线路"
+                    resolving = false
+                    return@LaunchedEffect
+                }
+            }
+        }
         val needsSniff = obj.optBoolean("needs_sniff", false) || obj.optInt("parse", 0) == 1 || obj.optInt("jx", 0) == 1
         val lowerUrl = finalUrl.lowercase()
         val isDirectStream = lowerUrl.contains(".m3u8") || lowerUrl.contains(".mp4") || lowerUrl.contains(".mkv") || lowerUrl.contains(".flv") || lowerUrl.contains(".mpd") || lowerUrl.contains(".ts") || lowerUrl.contains("127.0.0.1")
-        if ((needsSniff || (!isDirectStream && (lowerUrl.contains(".html") || lowerUrl.contains(".htm")))) && finalUrl.startsWith("http")) {
+        if (!isWebviewLiveScheme && (needsSniff || (!isDirectStream && (lowerUrl.contains(".html") || lowerUrl.contains(".htm")))) && finalUrl.startsWith("http")) {
             val sniffed = AndroidWebSniffer.sniff(context, finalUrl, headerMap, 10_000L)
             if (sniffed != null && sniffed.url.isNotBlank()) {
                 finalUrl = sniffed.url
@@ -5807,7 +5844,17 @@ fun Media3PlayerOverlay(
             trimmedUrl.startsWith("https://", ignoreCase = true) ||
             trimmedUrl.startsWith("file://", ignoreCase = true) ||
             trimmedUrl.startsWith("rtsp://", ignoreCase = true) ||
-            trimmedUrl.startsWith("rtmp://", ignoreCase = true)
+            trimmedUrl.startsWith("rtmp://", ignoreCase = true) ||
+            trimmedUrl.startsWith("mms://", ignoreCase = true) ||
+            trimmedUrl.startsWith("mmsh://", ignoreCase = true)
+        val requiresMpvProtocol = trimmedUrl.startsWith("rtmp://", ignoreCase = true) ||
+            trimmedUrl.startsWith("mms://", ignoreCase = true) ||
+            trimmedUrl.startsWith("mmsh://", ignoreCase = true)
+        if (hasValidScheme && requiresMpvProtocol && !useMpv) {
+            Toast.makeText(context, "检测到 ${trimmedUrl.substringBefore("://").uppercase()} 直播流，自动切换 MPV 内核播放", Toast.LENGTH_SHORT).show()
+            switchPlayerEngine("mpv")
+            return@LaunchedEffect
+        }
         if (trimmedUrl.isBlank() || !hasValidScheme || trimmedUrl.contains("127.0.0.1:5266?url=&")) {
             isBuffering = false
             playErrorMsg = "该线路未返回有效播放地址，请尝试切换其他线路或网盘"
@@ -7809,7 +7856,7 @@ private val liveFallbackUserAgents = listOf(
 private fun splitLiveRawUrls(raw: String): List<String> {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return emptyList()
-    val parts = trimmed.split(Regex("""#(?=[^#]*(?:https?|rtsp|rtmp)://)""", RegexOption.IGNORE_CASE))
+    val parts = trimmed.split(Regex("""#(?=[^#]*(?:(?:webview|video)://)?(?:https?|rtsp|rtmp|mmsh?)://)""", RegexOption.IGNORE_CASE))
         .map { it.trim() }
         .filter { it.isNotEmpty() }
     return parts.ifEmpty { listOf(trimmed) }
@@ -7817,7 +7864,7 @@ private fun splitLiveRawUrls(raw: String): List<String> {
 
 private fun parseLivePipeSegment(segment: String): Pair<String, Map<String, String>> {
     var work = segment.trim()
-    val embeddedProtocolMatch = Regex("""\b(https?|rtsp|rtmp)://""", RegexOption.IGNORE_CASE).find(work)
+    val embeddedProtocolMatch = Regex("""(?:(?:webview|video)://)?(?:https?|rtsp|rtmp|mmsh?)://""", RegexOption.IGNORE_CASE).find(work)
     if (embeddedProtocolMatch != null && embeddedProtocolMatch.range.first > 0) {
         val prefix = work.substring(0, embeddedProtocolMatch.range.first)
         if (prefix.contains('$')) {
@@ -7897,12 +7944,21 @@ private fun buildLiveCandidates(session: PlayerSession): List<LivePlaybackCandid
                     baseHeaders[k] = v
                 }
             }
+            val isWebviewCandidate = cleanUrl.startsWith("webview://", ignoreCase = true) ||
+                cleanUrl.startsWith("video://", ignoreCase = true)
+            if (isWebviewCandidate) {
+                addUniqueCandidate(cleanUrl, baseHeaders)
+                if (results.size >= 16) return results
+                continue
+            }
             val explicitPipeUa = pipeHeaders.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+            val isOttIptv = cleanUrl.lowercase().contains("ottiptv.cc")
             val uaList = linkedSetOf<String>()
             if (!explicitPipeUa.isNullOrBlank()) {
                 uaList.add(explicitPipeUa)
                 uaList.add("okhttp/4.12.0")
             } else {
+                if (isOttIptv) uaList.add("okHttp/Mod-1.5.0.0")
                 if (ch.ua.isNotBlank()) uaList.add(ch.ua.trim())
                 if (session.liveDefaultUa.isNotBlank()) uaList.add(session.liveDefaultUa.trim())
                 liveFallbackUserAgents.forEach { uaList.add(it) }

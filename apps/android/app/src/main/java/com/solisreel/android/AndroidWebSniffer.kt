@@ -25,11 +25,11 @@ data class SniffedMedia(
 object AndroidWebSniffer {
 
     private val MEDIA_URL_REGEX = Regex(
-        """(?i)(\.(m3u8|mp4|flv|mkv|webm|mpd)(\b|\?|#|$)|[?&](type=m3u8|mime=video)|video/mp4|application/vnd\.apple\.mpegurl|application/x-mpegurl)"""
+        """(?i)(\.(m3u8|mp4|flv|mkv|webm|mpd)(\b|\?|#|$)|/(hls|m3u8|liveplay|livestream)\b|[?&](type=m3u8|mime=video|format=m3u8|format=flv)|video/mp4|application/vnd\.apple\.mpegurl|application/x-mpegurl)"""
     )
 
     private val IGNORED_URL_REGEX = Regex(
-        """(?i)(\.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf)(\b|\?|#|$)|hm\.baidu\.com|doubleclick|google-analytics|favicon)"""
+        """(?i)(\.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|json|html|shtml)(\b|\?|#|$)|hm\.baidu\.com|doubleclick|google-analytics|favicon)"""
     )
 
     private val WV_UA_TOKEN_REGEX = Regex("""\s*;\s*wv\b""")
@@ -89,7 +89,8 @@ object AndroidWebSniffer {
                             databaseEnabled = true
                             mediaPlaybackRequiresUserGesture = false
                             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            userAgentString = userAgentString.replace(WV_UA_TOKEN_REGEX, "")
+                            val customUa = initialHeaders.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+                            userAgentString = if (!customUa.isNullOrBlank()) customUa else userAgentString.replace(WV_UA_TOKEN_REGEX, "")
                         }
 
                         wv.webViewClient = object : WebViewClient() {
@@ -109,6 +110,9 @@ object AndroidWebSniffer {
                                 if (isMediaUrl(reqUrl) && resumed.compareAndSet(false, true)) {
                                     val mergedHeaders = LinkedHashMap<String, String>()
                                     request.requestHeaders?.let { mergedHeaders.putAll(it) }
+                                    if (mergedHeaders.keys.none { it.equals("Referer", ignoreCase = true) }) {
+                                        mergedHeaders["Referer"] = pageUrl
+                                    }
                                     val cookie = runCatching {
                                         CookieManager.getInstance().getCookie(reqUrl)
                                     }.getOrNull()
