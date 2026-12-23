@@ -1228,7 +1228,7 @@ async fn import_subscription_bundle_inner(
         });
     }
 
-    if trimmed.starts_with("#EXTM3U") || trimmed.contains(",#genre#") {
+    if looks_like_live_playlist(trimmed) {
 let temp_path = std::env::temp_dir().join(format!("solis_local_live_{}.m3u", stable_id("live", trimmed)));
 tokio::fs::write(&temp_path, trimmed).await?;
 let name = custom_name.filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string()).unwrap_or_else(|| "本地直播源".to_string());
@@ -1389,7 +1389,7 @@ if let Ok(bundle) = parse_subscription_bundle_with_base(&content, base.as_deref(
             return Ok(bundle);
     }
 }
-    if content.contains("#EXTM3U") || content.contains(",#genre#") {
+    if looks_like_live_playlist(&content) {
 return Ok(ParsedBundle {
 lives: vec![LiveSource {
 id: stable_id("live", &path_str),
@@ -1521,7 +1521,7 @@ let catvod_bundle = parse_catvod_js_bundle(&text, &fetch_url);
         if !catvod_bundle.sources.is_empty() { return Ok(catvod_bundle); }
     }
     // 1. 如果是 M3U / TXT 直播文件，直接导入为直播源
-    if trimmed_text.starts_with("#EXTM3U") || trimmed_text.contains(",#genre#") {
+    if looks_like_live_playlist(trimmed_text) {
         let name = custom_name
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
@@ -2559,6 +2559,7 @@ fn normalize_live_stream_entry(raw_url: &str, fallback_ua: Option<String>) -> Op
         || lower.starts_with("rtmp://")
         || lower.starts_with("rtsp://")
         || lower.starts_with("mms://")
+        || lower.starts_with("mmsh://")
         || lower.starts_with("webview://http://")
         || lower.starts_with("webview://https://")
         || lower.starts_with("video://http://")
@@ -2568,6 +2569,94 @@ fn normalize_live_stream_entry(raw_url: &str, fallback_ua: Option<String>) -> Op
     } else {
         None
     }
+}
+
+fn starts_with_live_url_scheme(s: &str) -> bool {
+    let trimmed = s.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let check_scheme = |cand: &str| {
+        cand.starts_with("http://")
+            || cand.starts_with("https://")
+            || cand.starts_with("rtmp://")
+            || cand.starts_with("rtsp://")
+            || cand.starts_with("mms://")
+            || cand.starts_with("mmsh://")
+            || cand.starts_with("webview://http://")
+            || cand.starts_with("webview://https://")
+            || cand.starts_with("video://http://")
+            || cand.starts_with("video://https://")
+            || cand.starts_with("tvbus://")
+    };
+    if check_scheme(&lower) {
+        return true;
+    }
+    if let Some((_, after_dollar)) = lower.split_once('$') {
+        if check_scheme(after_dollar.trim()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// 拆分 TVBox TXT 同一频道的多路 `#` 备源，但完整保留 SPA/H5 网页链接中的 `#/` 哈希路由
+fn split_tvbox_multi_urls(raw: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    for (idx, _) in raw.match_indices('#') {
+        let rest = &raw[idx + 1..];
+        if starts_with_live_url_scheme(rest) {
+            let seg = raw[start..idx].trim();
+            if !seg.is_empty() {
+                parts.push(seg);
+            }
+            start = idx + 1;
+        }
+    }
+    let tail = raw[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail);
+    }
+    parts
+}
+
+/// 判断文本是否为直播源列表（兼容标准 M3U、带 `,#genre#` 的 TVBox TXT，以及无分组头的纯 `频道名,播放地址` TXT）
+pub fn looks_like_live_playlist(raw: &str) -> bool {
+    let text = raw.trim_start_matches('\u{feff}').trim();
+    if text.is_empty() {
+        return false;
+    }
+    if text.starts_with("#EXTM3U") || text.contains(",#genre#") {
+        return true;
+    }
+    if text.starts_with('{')
+        || text.starts_with('[')
+        || text.starts_with("<?xml")
+        || text.starts_with("<rss")
+        || text.starts_with("<!DOCTYPE")
+        || text.starts_with("<html")
+    {
+        return false;
+    }
+    let mut valid_lines = 0usize;
+    for line in text.lines().take(60) {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        if let Some((name, rhs)) = l.split_once(',') {
+            if !name.trim().is_empty()
+                && split_tvbox_multi_urls(rhs)
+                    .into_iter()
+                    .any(|seg| normalize_live_stream_entry(seg, None).is_some())
+            {
+                valid_lines += 1;
+                if valid_lines >= 1 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// 解析 IPTV 直播列表（兼容 M3U `#EXTM3U/#EXTINF`、`|User-Agent=`、多路 `#` 备源与 TVBox `分组,#genre#` TXT）
@@ -2652,7 +2741,7 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
                 }
             } else if !l.is_empty() {
                 // 兼容 TVBox TXT 同一频道多路备源：`CCTV1,http://a.m3u8#http://b.m3u8`
-                let parts: Vec<&str> = r.split('#').map(str::trim).filter(|s| !s.is_empty()).collect();
+                let parts: Vec<&str> = split_tvbox_multi_urls(r);
                 let mut added_idx = 0usize;
                 for part in parts {
                     if let Some((clean_url, final_ua)) = normalize_live_stream_entry(part, ua_opt.clone()) {
@@ -2998,6 +3087,15 @@ mod tests {
         assert_eq!(chans[0].ua.as_deref(), Some("AptvPlayer-UA"));
         assert_eq!(chans[1].group, "卫视");
         assert_eq!(chans[1].name, "湖南卫视");
+
+        let spa_txt = "CCTV6,webview://https://tv.cctv.com/live/cctv6/$cctv\n广州综合,webview://https://app.gztv.com/plusshare/#/tvDetail?code=3006\n深圳卫视,webview://https://yangshipin.cn/tv/home?pid=600002481#webview://https://www.sztv.com.cn/dianshi.shtml?id=24725\n";
+        assert!(looks_like_live_playlist(spa_txt));
+        let spa_chans = parse_live_channels(spa_txt, None);
+        assert_eq!(spa_chans.len(), 4);
+        assert_eq!(spa_chans[0].url, "webview://https://tv.cctv.com/live/cctv6/");
+        assert_eq!(spa_chans[1].url, "webview://https://app.gztv.com/plusshare/#/tvDetail?code=3006");
+        assert_eq!(spa_chans[2].url, "webview://https://yangshipin.cn/tv/home?pid=600002481");
+        assert_eq!(spa_chans[3].url, "webview://https://www.sztv.com.cn/dianshi.shtml?id=24725");
     }
 
     #[test]

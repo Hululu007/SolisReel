@@ -342,14 +342,16 @@ data class LiveChannel(
 data class LivePlaybackCandidate(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
-    val forcedMimeType: String? = null
+    val forcedMimeType: String? = null,
+    val isWebPage: Boolean = false
 )
 
 data class LiveProbeResult(
     val ok: Boolean,
     val candidate: LivePlaybackCandidate,
     val httpCode: Int = 0,
-    val networkError: Boolean = false
+    val networkError: Boolean = false,
+    val isWebPage: Boolean = false
 )
 
 data class LibraryEntry(
@@ -5745,6 +5747,7 @@ fun Media3PlayerOverlay(
         val headerMap = session.headers.toMutableMap()
         var resolvedObj: JSONObject? = null
         var forcedMimeType: String? = null
+        var probedWebPageLive = false
         var finalUrl = if (session.isLive) {
             val probed = withContext(Dispatchers.IO) {
                 probeFirstWorkingLiveCandidate(liveCandidates, liveAttemptIndex)
@@ -5755,6 +5758,7 @@ fun Media3PlayerOverlay(
                 headerMap.clear()
                 headerMap.putAll(candidate.headers)
                 forcedMimeType = candidate.forcedMimeType
+                probedWebPageLive = candidate.isWebPage
                 candidate.url
             } else {
                 liveNextIndexAfterProbe = liveCandidates.size
@@ -5784,7 +5788,8 @@ fun Media3PlayerOverlay(
         } 
         val obj = resolvedObj ?: JSONObject()
         val isWebviewLiveScheme = finalUrl.startsWith("webview://", ignoreCase = true) ||
-            finalUrl.startsWith("video://", ignoreCase = true)
+            finalUrl.startsWith("video://", ignoreCase = true) ||
+            (session.isLive && probedWebPageLive)
         if (isWebviewLiveScheme) {
             val strippedPageUrl = finalUrl
                 .replaceFirst(Regex("^(webview|video)://", RegexOption.IGNORE_CASE), "")
@@ -6202,10 +6207,46 @@ fun Media3PlayerOverlay(
                 val webviewLiveUrl = activeWebviewLiveUrl
                 if (webviewLiveUrl != null) {
                     val desktopChromeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                    val mobileChromeUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                    fun pickLiveWebUa(url: String): String {
+                        val lower = url.lowercase()
+                        val isMobileH5 = lower.contains("://h5.") ||
+                            lower.contains("://m-live.") ||
+                            lower.contains("/h5/") ||
+                            lower.contains("plusshare") ||
+                            lower.contains("ronghehao-h5") ||
+                            lower.contains("front-cloudlive-manage-h5")
+                        return if (isMobileH5) mobileChromeUa else desktopChromeUa
+                    }
                     val isolateVideoJs = """
                         (function() {
                           if (window.__solisLiveWebviewApplied) return;
                           window.__solisLiveWebviewApplied = true;
+                          function applyFullscreenKeep(target) {
+                            if (!document.getElementById('__solis_live_fs_style')) {
+                              var st = document.createElement('style');
+                              st.id = '__solis_live_fs_style';
+                              st.textContent = 'html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;} body>*:not([data-solis-keep="1"]){display:none!important;visibility:hidden!important;} [data-solis-keep="1"]>*:not([data-solis-keep="1"]):not(.__solis_live_target){display:none!important;visibility:hidden!important;} [data-solis-keep="1"]{position:fixed!important;inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;transform:none!important;contain:none!important;clip-path:none!important;filter:none!important;backdrop-filter:none!important;will-change:auto!important;overflow:hidden!important;background:#000!important;} .__solis_live_target{position:fixed!important;inset:0!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;background:#000!important;z-index:2147483647!important;} video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0!important;}';
+                              (document.head || document.documentElement).appendChild(st);
+                            }
+                            if (window.__solisLiveTarget !== target) {
+                              var prevTargets = document.querySelectorAll('.__solis_live_target');
+                              for (var p = 0; p < prevTargets.length; p++) prevTargets[p].classList.remove('__solis_live_target');
+                              var prevKeeps = document.querySelectorAll('[data-solis-keep="1"]');
+                              for (var k = 0; k < prevKeeps.length; k++) prevKeeps[k].removeAttribute('data-solis-keep');
+                              window.__solisLiveTarget = target;
+                            }
+                            if (!target.classList.contains('__solis_live_target')) {
+                              target.classList.add('__solis_live_target');
+                            }
+                            var el = target.parentElement;
+                            while (el && el !== document.body && el !== document.documentElement) {
+                              if (el.getAttribute('data-solis-keep') !== '1') {
+                                el.setAttribute('data-solis-keep', '1');
+                              }
+                              el = el.parentElement;
+                            }
+                          }
                           function maximizeVideo() {
                             try {
                               var videos = Array.prototype.slice.call(document.querySelectorAll('video'));
@@ -6215,32 +6256,37 @@ fun Media3PlayerOverlay(
                                 var v = videos[i];
                                 var r = v.getBoundingClientRect();
                                 var area = (r.width || 0) * (r.height || 0);
-                                var score = (v.readyState >= 1 ? 10000000 : 0) + (v.videoWidth > 0 ? 5000000 : 0) + area;
+                                var hasStream = (v.readyState >= 2 || v.videoWidth > 0 || (!v.paused && v.currentTime > 0));
+                                var score = (hasStream ? 20000000 : 0) + (v.readyState >= 1 ? 5000000 : 0) + (v.videoWidth > 0 ? 5000000 : 0) + area;
                                 if (score > bestScore) { bestScore = score; best = v; }
                               }
-                              if (!best) return;
-                              best.removeAttribute('controls');
-                              best.controls = false;
-                              best.muted = false;
-                              if (best.paused && !window.__solisManualPaused) {
-                                var p = best.play();
-                                if (p && p.catch) p.catch(function(){ best.muted = true; best.play().catch(function(){}); });
-                              }
-                              if (!document.getElementById('__solis_live_fs_style')) {
-                                var st = document.createElement('style');
-                                st.id = '__solis_live_fs_style';
-                                st.textContent = 'html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;} body>*:not([data-solis-keep="1"]){display:none!important;visibility:hidden!important;} [data-solis-keep="1"]>*:not([data-solis-keep="1"]):not(.__solis_live_target){display:none!important;visibility:hidden!important;} [data-solis-keep="1"]{position:fixed!important;inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;transform:none!important;contain:none!important;clip-path:none!important;filter:none!important;backdrop-filter:none!important;will-change:auto!important;overflow:hidden!important;background:#000!important;} .__solis_live_target{position:fixed!important;inset:0!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;background:#000!important;z-index:2147483647!important;pointer-events:none!important;} video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0!important;}';
-                                (document.head || document.documentElement).appendChild(st);
-                              }
-                              if (!best.classList.contains('__solis_live_target')) {
-                                best.classList.add('__solis_live_target');
-                              }
-                              var el = best.parentElement;
-                              while (el && el !== document.body && el !== document.documentElement) {
-                                if (el.getAttribute('data-solis-keep') !== '1') {
-                                  el.setAttribute('data-solis-keep', '1');
+                              if (best) {
+                                best.removeAttribute('controls');
+                                best.controls = false;
+                                if (best.paused && !window.__solisManualPaused) {
+                                  best.muted = false;
+                                  var p = best.play();
+                                  if (p && p.catch) p.catch(function(){ best.muted = true; best.play().catch(function(){}); });
                                 }
-                                el = el.parentElement;
+                                var readyForFs = best.videoWidth > 0 || best.readyState >= 2 || (!best.paused && best.currentTime > 0);
+                                if (readyForFs) {
+                                  applyFullscreenKeep(best);
+                                }
+                                return;
+                              }
+                              var frames = Array.prototype.slice.call(document.querySelectorAll('iframe'));
+                              var bestFrame = null;
+                              var bestFrameArea = 0;
+                              for (var f = 0; f < frames.length; f++) {
+                                var fr = frames[f].getBoundingClientRect();
+                                var fa = (fr.width || 0) * (fr.height || 0);
+                                if (fa > bestFrameArea && fr.width >= 200 && fr.height >= 120) {
+                                  bestFrameArea = fa;
+                                  bestFrame = frames[f];
+                                }
+                              }
+                              if (bestFrame) {
+                                applyFullscreenKeep(bestFrame);
                               }
                             } catch (e) {}
                           }
@@ -6253,6 +6299,7 @@ fun Media3PlayerOverlay(
                             android.webkit.WebView(ctx).apply {
                                 setBackgroundColor(android.graphics.Color.BLACK)
                                 keepScreenOn = true
+                                android.webkit.CookieManager.getInstance().setAcceptCookie(true)
                                 android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
@@ -6261,7 +6308,27 @@ fun Media3PlayerOverlay(
                                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                                 settings.useWideViewPort = true
                                 settings.loadWithOverviewMode = true
-                                settings.userAgentString = desktopChromeUa
+                                settings.userAgentString = pickLiveWebUa(webviewLiveUrl)
+                                webChromeClient = object : android.webkit.WebChromeClient() {
+                                    override fun onPermissionRequest(request: android.webkit.PermissionRequest?) {
+                                        val protectedMedia = android.webkit.PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+                                        val granted = request?.resources?.filter { it == protectedMedia }?.toTypedArray()
+                                        if (!granted.isNullOrEmpty()) {
+                                            request.grant(granted)
+                                        } else {
+                                            request?.deny()
+                                        }
+                                    }
+                                    override fun onJsAlert(
+                                        view: android.webkit.WebView?,
+                                        url: String?,
+                                        message: String?,
+                                        result: android.webkit.JsResult?
+                                    ): Boolean {
+                                        result?.confirm()
+                                        return true
+                                    }
+                                }
                                 webViewClient = object : android.webkit.WebViewClient() {
                                     override fun shouldOverrideUrlLoading(
                                         view: android.webkit.WebView?,
@@ -6283,6 +6350,7 @@ fun Media3PlayerOverlay(
                         update = { view ->
                             liveWebViewRef = view
                             if (view.tag != webviewLiveUrl) {
+                                view.settings.userAgentString = pickLiveWebUa(webviewLiveUrl)
                                 view.tag = webviewLiveUrl
                                 view.loadUrl(webviewLiveUrl)
                             }
@@ -8181,7 +8249,12 @@ private fun probeLiveCandidate(candidate: LivePlaybackCandidate): LiveProbeResul
                 !trimmedHead.startsWith("#EXTM3U", ignoreCase = true) &&
                 !trimmedHead.startsWith("<MPD", ignoreCase = true)
             ) {
-                return LiveProbeResult(ok = false, candidate = candidate, httpCode = code)
+                return LiveProbeResult(
+                    ok = false,
+                    candidate = candidate.copy(url = finalUrl, isWebPage = true),
+                    httpCode = code,
+                    isWebPage = true
+                )
             }
 
             val detectedMime = when {
@@ -8215,6 +8288,7 @@ private fun probeFirstWorkingLiveCandidate(
 ): Triple<Int, LivePlaybackCandidate, Boolean>? {
     if (candidates.isEmpty() || startIndex !in candidates.indices) return null
     val deadHosts = mutableSetOf<String>()
+    var firstWebPageFallback: Pair<Int, LivePlaybackCandidate>? = null
     for (i in startIndex until candidates.size) {
         val candidate = candidates[i]
         val host = runCatching { Uri.parse(candidate.url).host?.lowercase().orEmpty() }.getOrDefault("")
@@ -8225,9 +8299,15 @@ private fun probeFirstWorkingLiveCandidate(
         if (probe.ok) {
             return Triple(i, probe.candidate, true)
         }
+        if (probe.isWebPage && firstWebPageFallback == null) {
+            firstWebPageFallback = i to probe.candidate
+        }
         if (probe.networkError && host.isNotBlank()) {
             deadHosts.add(host)
         }
+    }
+    if (firstWebPageFallback != null) {
+        return Triple(firstWebPageFallback.first, firstWebPageFallback.second, true)
     }
     return Triple(startIndex, candidates[startIndex], false)
 }
@@ -8290,27 +8370,37 @@ val baseDir = File(context.filesDir, "local_sources").apply { mkdirs() }
 val extractDir = File(baseDir, safeFolderName).apply { if (exists()) deleteRecursively(); mkdirs() }
 val extractCanonical = extractDir.canonicalPath
 val extractedFiles = mutableListOf<File>()
-context.contentResolver.openInputStream(uri)?.use { rawInput ->
-    java.util.zip.ZipInputStream(rawInput).use { zis ->
-        var entry = zis.nextEntry
-        while (entry != null) {
-            val outFile = File(extractDir, entry.name)
-            val outCanonical = outFile.canonicalPath
-            if (!outCanonical.startsWith(extractCanonical + File.separator) && outCanonical != extractCanonical) {
-                throw SecurityException("非法压缩包路径: ${entry.name}")
+fun extractZipWithCharset(charset: java.nio.charset.Charset) {
+    extractedFiles.clear()
+    extractDir.deleteRecursively()
+    extractDir.mkdirs()
+    context.contentResolver.openInputStream(uri)?.use { rawInput ->
+        java.util.zip.ZipInputStream(rawInput, charset).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val outFile = File(extractDir, entry.name)
+                val outCanonical = outFile.canonicalPath
+                if (!outCanonical.startsWith(extractCanonical + File.separator) && outCanonical != extractCanonical) {
+                    throw SecurityException("非法压缩包路径: ${entry.name}")
+                }
+                if (entry.isDirectory) {
+                    outFile.mkdirs()
+                } else {
+                    outFile.parentFile?.mkdirs()
+                    outFile.outputStream().use { out -> zis.copyTo(out) }
+                    extractedFiles.add(outFile)
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
             }
-            if (entry.isDirectory) {
-                outFile.mkdirs()
-            } else {
-                outFile.parentFile?.mkdirs()
-                outFile.outputStream().use { out -> zis.copyTo(out) }
-                extractedFiles.add(outFile)
-            }
-            zis.closeEntry()
-            entry = zis.nextEntry
         }
-    }
-} ?: error("无法读取所选文件")
+    } ?: error("无法读取所选文件")
+}
+try {
+    extractZipWithCharset(Charsets.UTF_8)
+} catch (_: IllegalArgumentException) {
+    extractZipWithCharset(java.nio.charset.Charset.forName("GBK"))
+}
 val jsonFiles = extractedFiles.filter { it.isFile && it.name.endsWith(".json", ignoreCase = true) }
 if (jsonFiles.isNotEmpty()) {
     val preferredNames = setOf("api", "config", "tv", "tvbox", "easy")
@@ -8329,7 +8419,15 @@ if (jsonFiles.isNotEmpty()) {
     ).first()
     return mainJson.absolutePath
 }
-error("压缩包中未找到 JSON 配置文件")
+val liveFiles = extractedFiles.filter {
+    it.isFile && (it.name.endsWith(".m3u", ignoreCase = true) ||
+        it.name.endsWith(".m3u8", ignoreCase = true) ||
+        it.name.endsWith(".txt", ignoreCase = true))
+}
+if (liveFiles.isNotEmpty()) {
+    return liveFiles.sortedBy { it.name.lowercase() }.first().absolutePath
+}
+error("压缩包中未找到 JSON 配置文件或直播源列表")
 }
     val lowerName = displayName.lowercase()
     val isStandaloneScript = lowerName.endsWith(".py") ||
