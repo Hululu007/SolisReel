@@ -828,14 +828,49 @@ async fn player_play(
         }
     }
     let lower_resolved = req.url.to_ascii_lowercase();
-    if lower_resolved.contains("ottiptv.cc")
-        && !req
-            .custom_headers
-            .keys()
-            .any(|k| k.eq_ignore_ascii_case("user-agent"))
-    {
-        req.custom_headers
-            .insert("User-Agent".to_string(), "okHttp/Mod-1.5.0.0".to_string());
+    // 适配 ottiptv.cc（斗鱼/虎牙/YY 中转）：直接在 Rust 端以 okHttp/Mod-1.5.0.0 预解析 302 Location 拿到真实 .flv/.m3u8 直链，
+    // 避免 libmpv 被代理/Cloudflare TLS 拦截或前端默认 UA 覆盖导致黑屏
+    if lower_resolved.contains("ottiptv.cc") {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(8))
+            .build();
+        if let Ok(http) = client {
+            if let Ok(resp) = http
+                .get(&req.url)
+                .header("User-Agent", "okHttp/Mod-1.5.0.0")
+                .send()
+                .await
+            {
+                let status = resp.status();
+                if status.is_redirection() {
+                    if let Some(loc) = resp
+                        .headers()
+                        .get(reqwest::header::LOCATION)
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::trim)
+                        .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+                    {
+                        state.core.logs.push(
+                            "info",
+                            "player",
+                            format!("resolved ottiptv 302 -> {loc}"),
+                        );
+                        req.url = loc.to_string();
+                        req.custom_headers
+                            .retain(|k, _| !k.eq_ignore_ascii_case("user-agent"));
+                    }
+                } else if status.as_u16() == 404 {
+                    return Err("该直播间当前未开播或已下播，请切换其他直播间".to_string());
+                }
+            }
+        }
+        if req.url.to_ascii_lowercase().contains("ottiptv.cc") {
+            req.custom_headers
+                .retain(|k, _| !k.eq_ignore_ascii_case("user-agent"));
+            req.custom_headers
+                .insert("User-Agent".to_string(), "okHttp/Mod-1.5.0.0".to_string());
+        }
     }
 let prefix_127 = format!("http://{}:9978/proxy", "127.0.0.1");
 let prefix_local = format!("http://{}:9978/proxy", "localhost");

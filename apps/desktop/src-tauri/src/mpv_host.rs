@@ -1249,13 +1249,23 @@ impl MpvHost {
                 || url_lower.starts_with("rtmp://")
                 || url_lower.starts_with("rtsp://")
                 || url_lower.starts_with("rtp://")
+                || url_lower.starts_with("mms://")
+                || url_lower.starts_with("mmsh://")
                 || url_lower.contains("/live/")
+                || url_lower.contains("ottiptv.cc")
+                || url_lower.contains("douyucdn")
+                || url_lower.contains("huya.com")
+                || url_lower.contains("yy.com")
+                || url_lower.contains("cctv")
+                || url_lower.contains("yangshipin")
                 || url_lower.contains("pltv"));
         if is_live_like {
             inst.set_prop_str("interpolation", "no");
             inst.set_prop_str("video-sync", "audio");
             inst.set_prop_str("deinterlace", "auto");
-            inst.set_prop_str("hwdec", "auto-copy");
+            // 央视/地方台 HLS 与 FLV 直播流常含非对齐/隔行/动态码率切换，D3D11VA auto-copy 易出现纯绿屏或顶部彩色花屏；
+            // 直播流统一切换为纯软解（1080p CPU 占用极低且 100% 稳定），点播 4K 仍保留硬件解码。
+            inst.set_prop_str("hwdec", "no");
         } else {
             // 嵌入式 --wid 渲染下将 auto-safe 自动升级为 auto-copy，避免 D3D11VA 零拷贝导致 4K/10-bit 有声音无画面
             let effective_hwdec = match settings.hwdec.as_str() {
@@ -1280,6 +1290,8 @@ impl MpvHost {
         Self::apply_aspect_to_inst(inst, &settings.default_aspect_mode);
         if let Some(key) = decryption_key.map(str::trim).filter(|s| !s.is_empty()) {
             inst.set_prop_str("demuxer-lavf-o", &format!("extension_picky=0,decryption_key={key}"));
+        } else if is_live_like {
+            inst.set_prop_str("demuxer-lavf-o", "extension_picky=0,reconnect=1,reconnect_streamed=1,reconnect_delay_max=3");
         } else {
             inst.set_prop_str("demuxer-lavf-o", "extension_picky=0");
         }
