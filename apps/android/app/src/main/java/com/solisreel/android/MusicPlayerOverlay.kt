@@ -153,7 +153,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.SurroundSound
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.widthIn
@@ -1224,16 +1228,18 @@ fun MusicPlayerScreen(
                 }
             }
 
-            // Quality / Route pill
+            // Quality / Route pill (dynamic icon & tier tint matching actual resolved quality)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
             ) {
                 val routes = availableRoutes
+                val qStyle = resolveMusicQualityBadgeStyle(state.actualQualityKey, state.qualityLabel)
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = Color(0x28F3B848),
+                    color = qStyle.bgColor,
+                    border = BorderStroke(0.8.dp, qStyle.borderColor),
                     modifier = Modifier
                         .then(
                             if (isTvPlayer && hasQualityBtn) Modifier
@@ -1247,13 +1253,26 @@ fun MusicPlayerScreen(
                         )
                         .musicTvFocusable(enabled = routes.size > 1, cornerRadius = 999.dp) { showQualitySheet = true }
                 ) {
-                    Text(
-                        text = state.qualityLabel.ifBlank { "标准音质" } + if (routes.size > 1) " ▾" else "",
-                        color = Color(0xFFF5C463),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                    )
+                    ) {
+                        Icon(
+                            imageVector = qStyle.icon,
+                            contentDescription = null,
+                            tint = qStyle.accentColor,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = state.qualityLabel.ifBlank { "标准音质" } + if (routes.size > 1) " ▾" else "",
+                            color = qStyle.accentColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
                 val totalTracks = state.session?.episodes?.size ?: 0
                 if (totalTracks > 1) {
@@ -2153,10 +2172,16 @@ fun MusicPlayerScreen(
                 )
                 routes.forEach { r ->
                     val active = r.name == state.session?.routeName
+                    val rowQKey = if (active && state.actualQualityKey.isNotBlank()) {
+                        state.actualQualityKey
+                    } else {
+                        extractRouteQualityKey(r.name).orEmpty()
+                    }
+                    val rowStyle = resolveMusicQualityBadgeStyle(rowQKey, if (active) state.qualityLabel else r.name)
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (active) Color(0x33F3B848) else Color(0x14FFFFFF),
-                        border = if (active) BorderStroke(1.dp, Color(0x99F3B848)) else BorderStroke(0.8.dp, Color(0x22FFFFFF)),
+                        color = if (active) rowStyle.bgColor else Color(0x14FFFFFF),
+                        border = if (active) BorderStroke(1.dp, rowStyle.borderColor) else BorderStroke(0.8.dp, Color(0x22FFFFFF)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .musicTvFocusable(cornerRadius = 999.dp) {
@@ -2171,20 +2196,31 @@ fun MusicPlayerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = r.name,
-                                color = if (active) Color(0xFFF5C463) else Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.weight(1f)
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = rowStyle.icon,
+                                    contentDescription = null,
+                                    tint = rowStyle.accentColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = r.name,
+                                    color = if (active) rowStyle.accentColor else Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             if (active && state.qualityLabel.isNotBlank()) {
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = state.qualityLabel,
-                                    color = Color(0xFFF5C463),
+                                    color = rowStyle.accentColor,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -2195,6 +2231,55 @@ fun MusicPlayerScreen(
                 Spacer(Modifier.height(12.dp))
             }
         }
+    }
+}
+
+private data class MusicQualityBadgeStyle(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val accentColor: Color,
+    val bgColor: Color,
+    val borderColor: Color
+)
+
+private fun resolveMusicQualityBadgeStyle(qualityKey: String, qualityLabel: String): MusicQualityBadgeStyle {
+    val norm = normalizeQualityKey(qualityKey.ifBlank { qualityLabel })
+    return when (norm) {
+        "master" -> MusicQualityBadgeStyle(
+            icon = Icons.Rounded.WorkspacePremium,
+            accentColor = Color(0xFFF5C463),
+            bgColor = Color(0x2EF3B848),
+            borderColor = Color(0x70F5C463)
+        )
+        "atmos_plus", "atmos" -> MusicQualityBadgeStyle(
+            icon = Icons.Rounded.SurroundSound,
+            accentColor = Color(0xFFC4B5FD),
+            bgColor = Color(0x2E8B5CF6),
+            borderColor = Color(0x70A78BFA)
+        )
+        "hires" -> MusicQualityBadgeStyle(
+            icon = Icons.Rounded.HighQuality,
+            accentColor = Color(0xFFFBBF24),
+            bgColor = Color(0x2CF59E0B),
+            borderColor = Color(0x6CFBBF24)
+        )
+        "flac" -> MusicQualityBadgeStyle(
+            icon = Icons.Rounded.GraphicEq,
+            accentColor = Color(0xFF34D399),
+            bgColor = Color(0x2810B981),
+            borderColor = Color(0x6634D399)
+        )
+        "320k" -> MusicQualityBadgeStyle(
+            icon = Icons.Rounded.MusicNote,
+            accentColor = Color(0xFF38BDF8),
+            bgColor = Color(0x280EA5E9),
+            borderColor = Color(0x6638BDF8)
+        )
+        else -> MusicQualityBadgeStyle(
+            icon = Icons.Rounded.Audiotrack,
+            accentColor = Color(0xFFCBD5E1),
+            bgColor = Color(0x2494A3B8),
+            borderColor = Color(0x52CBD5E1)
+        )
     }
 }
 

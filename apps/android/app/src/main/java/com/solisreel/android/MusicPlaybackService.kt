@@ -525,6 +525,7 @@ object MusicPlaybackManager {
     private var resolveJob: Job? = null
     private var lyricJob: Job? = null
     private var tickerJob: Job? = null
+    private var bufferingWatchdogJob: Job? = null
     private var coverBitmap: Bitmap? = null
     private var coverBitmapUrl: String = ""
     @Volatile
@@ -534,7 +535,103 @@ object MusicPlaybackManager {
     @Volatile
     private var currentRequestedQualityKey: String = ""
     @Volatile
-    private var currentActualQualityKey: String = "" 
+    private var currentActualQualityKey: String = ""
+    @Volatile
+    private var hasReachedReadyThisAttempt: Boolean = false
+    private val attemptedRouteNamesThisTrack = LinkedHashSet<String>()
+    private val QUALITY_RANK_ORDER = listOf("master", "atmos_plus", "atmos", "hires", "flac", "320k", "128k")
+    private val BUFFERING_FALLBACK_TIMEOUT_MS = 8_000L
+
+    private fun cancelBufferingWatchdog() {
+        bufferingWatchdogJob?.cancel()
+        bufferingWatchdogJob = null
+    }
+
+    private fun startBufferingWatchdog(expectedIndex: Int, expectedRoute: String) {
+        cancelBufferingWatchdog()
+        bufferingWatchdogJob = scope.launch {
+            delay(BUFFERING_FALLBACK_TIMEOUT_MS)
+            val st = _state.value
+            if (!st.active || st.currentIndex != expectedIndex) return@launch
+            if ((st.session?.routeName ?: "") != expectedRoute) return@launch
+            if (hasReachedReadyThisAttempt) return@launch
+            val p = exoPlayer
+            val ready = p != null && p.playbackState == Player.STATE_READY && (p.isPlaying || p.currentPosition > 0L)
+            if (ready) return@launch
+            if (!tryFallbackLowerQualityRoute("高音质加载超时")) {
+                // Keep playing/buffering if no lower route remains
+            }
+        }
+    }
+
+    private fun tryFallbackLowerQualityRoute(reason: String): Boolean {
+        val st = _state.value
+        val session = st.session ?: return false
+        val routes = session.routes.filter { it.episodes.isNotEmpty() }
+        if (routes.size <= 1) return false
+
+        val failedKeys = LinkedHashSet<String>(st.unavailableQualityKeys)
+        val curRouteName = session.routeName.trim()
+        if (curRouteName.isNotBlank()) attemptedRouteNamesThisTrack.add(curRouteName)
+        listOf(
+            extractRouteQualityKey(curRouteName),
+            currentActualQualityKey,
+            currentRequestedQualityKey
+        ).forEach { k ->
+            val nk = normalizeQualityKey(k ?: "")
+            if (nk.isNotBlank()) failedKeys.add(nk)
+        }
+
+        val supported = st.trackSupportedQualityKeys
+        val rankOf: (VodRoute) -> Int = { r ->
+            val qk = extractRouteQualityKey(r.name) ?: ""
+            val idx = QUALITY_RANK_ORDER.indexOf(qk)
+            if (idx >= 0) idx else QUALITY_RANK_ORDER.size + 1
+        }
+        val candidates = routes.filter { r ->
+            if (r.name == curRouteName) return@filter false
+            if (attemptedRouteNamesThisTrack.contains(r.name)) return@filter false
+            val qk = extractRouteQualityKey(r.name)
+            if (qk != null && failedKeys.contains(qk)) return@filter false
+            true
+        }.sortedWith(
+            compareBy<VodRoute>(
+                { r ->
+                    val qk = extractRouteQualityKey(r.name)
+                    if (supported.isNotEmpty() && qk != null && supported.contains(qk)) 0 else 1
+                },
+                { r -> rankOf(r) }
+            )
+        )
+        val nextRoute = candidates.firstOrNull() ?: return false
+        attemptedRouteNamesThisTrack.add(nextRoute.name)
+        cancelBufferingWatchdog()
+        resolveJob?.cancel()
+        runCatching { exoPlayer?.stop() }
+
+        val curEpName = session.episodes.getOrNull(st.currentIndex)?.name?.trim().orEmpty()
+        val matchedIdx = if (curEpName.isNotBlank()) {
+            nextRoute.episodes.indexOfFirst { it.name.trim() == curEpName }
+        } else -1
+        val safeIdx = if (matchedIdx >= 0) matchedIdx else st.currentIndex.coerceIn(0, nextRoute.episodes.lastIndex)
+        val nextQKey = extractRouteQualityKey(nextRoute.name).orEmpty()
+        _state.update { cur ->
+            cur.copy(
+                session = session.copy(
+                    routeName = nextRoute.name,
+                    episodes = nextRoute.episodes,
+                    currentIndex = safeIdx
+                ),
+                unavailableQualityKeys = failedKeys,
+                qualityLabel = if (nextQKey.isNotBlank()) formatQualityKeyLabel(nextQKey) else nextRoute.name,
+                actualQualityKey = nextQKey.ifBlank { cur.actualQualityKey },
+                isResolving = true,
+                errorMsg = null
+            )
+        }
+        playIndex(safeIdx)
+        return true
+    }
 
     internal var onServiceUpdate: (() -> Unit)? = null
 
@@ -668,11 +765,17 @@ object MusicPlaybackManager {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
+                    hasReachedReadyThisAttempt = true
+                    cancelBufferingWatchdog()
                     val dur = player.duration.coerceAtLeast(0L)
                     _state.update { it.copy(durationMs = dur, isResolving = false, errorMsg = null) }
                     syncRealAudioQualityFromPlayer(player)
                     onServiceUpdate?.invoke()
+                } else if (playbackState == Player.STATE_BUFFERING && !hasReachedReadyThisAttempt) {
+                    val st = _state.value
+                    startBufferingWatchdog(st.currentIndex, st.session?.routeName.orEmpty())
                 } else if (playbackState == Player.STATE_ENDED) {
+                    cancelBufferingWatchdog()
                     handleTrackEnded()
                 }
             }
@@ -682,6 +785,10 @@ object MusicPlaybackManager {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                cancelBufferingWatchdog()
+                if (tryFallbackLowerQualityRoute("播放失败: ${error.errorCodeName}")) {
+                    return
+                }
                 _state.update {
                     it.copy(
                         isPlaying = false,
@@ -784,6 +891,14 @@ object MusicPlaybackManager {
             prevState.currentIndex == safeIdx &&
             prevState.session?.vodId == session.vodId &&
             prevState.trackTitle == meta.title
+        cancelBufferingWatchdog()
+        hasReachedReadyThisAttempt = false
+        if (!sameTrack) {
+            attemptedRouteNamesThisTrack.clear()
+        }
+        if (session.routeName.isNotBlank()) {
+            attemptedRouteNamesThisTrack.add(session.routeName.trim())
+        }
         currentResolvedUrl = ""
         currentRequestedQualityKey = meta.qualityKey
         currentActualQualityKey = meta.qualityKey
@@ -919,6 +1034,9 @@ object MusicPlaybackManager {
                 currentResolvedUrl = playUrl
 
                 if (!playUrl.startsWith("http://", ignoreCase = true) && !playUrl.startsWith("https://", ignoreCase = true)) {
+                    if (tryFallbackLowerQualityRoute("解析返回无效地址")) {
+                        return@launch
+                    }
                     _state.update { it.copy(isResolving = false, errorMsg = "未能解析到有效的音频播放地址") }
                     onServiceUpdate?.invoke()
                     return@launch
@@ -965,8 +1083,13 @@ object MusicPlaybackManager {
                 player.setMediaSource(mediaSource)
                 player.prepare()
                 player.playWhenReady = true
+                startBufferingWatchdog(safeIdx, _state.value.session?.routeName ?: session.routeName)
                 onServiceUpdate?.invoke()
             } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                if (tryFallbackLowerQualityRoute(t.message ?: "音频解析失败")) {
+                    return@launch
+                }
                 _state.update {
                     it.copy(
                         isResolving = false,
@@ -1112,6 +1235,8 @@ object MusicPlaybackManager {
     }
 
     fun stopAndDismiss() {
+        cancelBufferingWatchdog()
+        attemptedRouteNamesThisTrack.clear()
         resolveJob?.cancel()
         lyricJob?.cancel()
         exoPlayer?.stop()

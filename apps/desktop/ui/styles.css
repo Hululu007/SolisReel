@@ -6286,3 +6286,70 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
 #view-music .music-detail-banner.music-detail-banner-compact .music-detail-meta p {
   font-size: 12px !important;
 }
+
+
+/* 动态实际音质胶囊图标与分档配色（四端同步） */
+#btn-music-quality {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+#btn-music-quality .music-q-icon,
+.music-quality-opt .music-q-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.music-quality-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+#btn-music-quality.music-q-master,
+.music-quality-opt.music-q-master.active {
+  background: rgba(243, 184, 72, 0.24) !important;
+  border-color: rgba(245, 196, 99, 0.58) !important;
+  color: #f5c463 !important;
+}
+.music-quality-opt.music-q-master .music-q-icon { color: #f5c463; }
+
+#btn-music-quality.music-q-atmos,
+.music-quality-opt.music-q-atmos.active {
+  background: rgba(139, 92, 246, 0.24) !important;
+  border-color: rgba(167, 139, 250, 0.58) !important;
+  color: #c4b5fd !important;
+}
+.music-quality-opt.music-q-atmos .music-q-icon { color: #c4b5fd; }
+
+#btn-music-quality.music-q-hires,
+.music-quality-opt.music-q-hires.active {
+  background: rgba(245, 158, 11, 0.22) !important;
+  border-color: rgba(251, 191, 36, 0.55) !important;
+  color: #fbbf24 !important;
+}
+.music-quality-opt.music-q-hires .music-q-icon { color: #fbbf24; }
+
+#btn-music-quality.music-q-flac,
+.music-quality-opt.music-q-flac.active {
+  background: rgba(16, 185, 129, 0.22) !important;
+  border-color: rgba(52, 211, 153, 0.55) !important;
+  color: #34d399 !important;
+}
+.music-quality-opt.music-q-flac .music-q-icon { color: #34d399; }
+
+#btn-music-quality.music-q-320k,
+.music-quality-opt.music-q-320k.active {
+  background: rgba(14, 165, 233, 0.22) !important;
+  border-color: rgba(56, 189, 248, 0.55) !important;
+  color: #38bdf8 !important;
+}
+.music-quality-opt.music-q-320k .music-q-icon { color: #38bdf8; }
+
+#btn-music-quality.music-q-128k,
+.music-quality-opt.music-q-128k.active {
+  background: rgba(148, 163, 184, 0.2) !important;
+  border-color: rgba(203, 213, 225, 0.45) !important;
+  color: #cbd5e1 !important;
+}
+.music-quality-opt.music-q-128k .music-q-icon { color: #cbd5e1; }

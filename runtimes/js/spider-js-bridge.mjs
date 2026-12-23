@@ -2009,21 +2009,108 @@ async function tryLoadLxMusicSpider(localPath, code) {
       const declared = getAvailableQualities(rawSrc);
       const reqQ = String(spec.quality || '').trim();
       const reqIdx = QUALITY_RANK.indexOf(reqQ);
+      const normQKey = (k) => {
+        const s = String(k || '').trim().toLowerCase();
+        if (s === 'flac24bit' || s === 'hires') return 'hires';
+        return s;
+      };
+      const songSupportedNorm = new Set();
+      if (musicInfo && musicInfo._types && typeof musicInfo._types === 'object') {
+        Object.keys(musicInfo._types).forEach((k) => {
+          if (musicInfo._types[k] != null) songSupportedNorm.add(normQKey(k));
+        });
+      }
       const downward = QUALITY_RANK.filter((q, idx) => {
         if (reqIdx >= 0 && idx < reqIdx) return false;
-        return declared.includes(q) || q === reqQ || q === '320k' || q === '128k';
+        return declared.includes(q) || q === reqQ || q === 'flac' || q === '320k' || q === '128k';
       });
-      const prefOrder = [reqQ, ...downward].filter((v, i, a) => v && a.indexOf(v) === i);
+      const allCandidates = [reqQ, ...downward].filter((v, i, a) => v && a.indexOf(v) === i);
       const failedQualities = [];
-      let lastErr = null;
-      for (const q of prefOrder) {
+      let prefOrder = allCandidates;
+      if (songSupportedNorm.size > 0) {
+        const supportedFirst = [];
+        const safetyFloor = [];
+        for (const q of allCandidates) {
+          const nq = normQKey(q);
+          if (songSupportedNorm.has(nq)) {
+            supportedFirst.push(q);
+          } else if (q === 'flac' || q === '320k' || q === '128k') {
+            safetyFloor.push(q);
+          } else {
+            failedQualities.push(q);
+          }
+        }
+        prefOrder = [...supportedFirst, ...safetyFloor].filter((v, i, a) => v && a.indexOf(v) === i);
+      }
+      const withTimeout = (promise, ms) => new Promise((resolve, reject) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            reject(new Error(`quality_timeout_${ms}ms`));
+          }
+        }, ms);
+        Promise.resolve(promise).then((val) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(val);
+          }
+        }, (err) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            reject(err);
+          }
+        });
+      });
+      const probeAudioUrl = async (testUrl) => {
         try {
-          const url = await requestHandler({
+          const resp = await fetch(testUrl, {
+            method: 'GET',
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+              Range: 'bytes=0-1',
+            },
+            redirect: 'follow',
+            signal: AbortSignal.timeout(3500),
+          });
+          try { await resp.body?.cancel(); } catch (_) {}
+          if (resp.status >= 400 && resp.status !== 416) return 'dead';
+          const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+          const cl = String(resp.headers.get('content-length') || '').trim();
+          if (ct.includes('text/html') || ct.includes('application/json') || ct.includes('text/plain') || ct.includes('application/xml')) {
+            return 'dead';
+          }
+          if (cl === '0') return 'dead';
+          return 'ok';
+        } catch (_) {
+          return 'timeout';
+        }
+      };
+      let lastErr = null;
+      let timeoutFallback = null;
+      for (let i = 0; i < prefOrder.length; i++) {
+        const q = prefOrder[i];
+        const hasMore = i < prefOrder.length - 1;
+        try {
+          const url = await withTimeout(requestHandler({
             action: 'musicUrl',
             source: src,
             info: { type: q, musicInfo },
-          });
-          if (typeof url === 'string' && /^https?:\/\//i.test(url.trim())) {
+          }), 5500);
+          const trimmedUrl = typeof url === 'string' ? url.trim() : '';
+          if (trimmedUrl && /^https?:\/\//i.test(trimmedUrl)) {
+            const probeStatus = await probeAudioUrl(trimmedUrl);
+            if (probeStatus === 'dead') {
+              failedQualities.push(q);
+              continue;
+            }
+            if (probeStatus === 'timeout' && hasMore) {
+              if (!timeoutFallback) timeoutFallback = { q, url: trimmedUrl };
+              failedQualities.push(q);
+              continue;
+            }
             const hdr = {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
               'X-Solis-Actual-Quality': q,
@@ -2035,7 +2122,7 @@ async function tryLoadLxMusicSpider(localPath, code) {
             return {
               parse: 0,
               jx: 0,
-              url: url.trim(),
+              url: trimmedUrl,
               header: hdr,
             };
           }
@@ -2044,6 +2131,23 @@ async function tryLoadLxMusicSpider(localPath, code) {
           failedQualities.push(q);
           lastErr = e;
         }
+      }
+      if (timeoutFallback) {
+        const filteredFailed = failedQualities.filter((fq) => fq !== timeoutFallback.q);
+        const hdr = {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          'X-Solis-Actual-Quality': timeoutFallback.q,
+          'X-Solis-Requested-Quality': reqQ || timeoutFallback.q,
+        };
+        if (filteredFailed.length > 0) {
+          hdr['X-Solis-Failed-Qualities'] = filteredFailed.join(',');
+        }
+        return {
+          parse: 0,
+          jx: 0,
+          url: timeoutFallback.url,
+          header: hdr,
+        };
       }
       throw new Error(`${meta.name} 获取音频链接失败: ${lastErr?.message || lastErr || '无可用音质'}`);
     },

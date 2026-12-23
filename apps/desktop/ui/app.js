@@ -3057,6 +3057,10 @@ async function startPlayback(req, episodeList = []) {
       String(prevCtx.req.episode_name || '') === String(req.episode_name || '')
     );
     const parsedLx = _parseLxQualityMeta(req?.url, req?.route_name);
+    const attemptedRoutes = sameTrack && prevCtx?.attemptedRoutes instanceof Set
+      ? new Set(prevCtx.attemptedRoutes)
+      : new Set();
+    if (req?.route_name) attemptedRoutes.add(String(req.route_name).trim());
     state.playerContext = {
       req,
       episodeList,
@@ -3068,7 +3072,9 @@ async function startPlayback(req, episodeList = []) {
       unavailableQualities: sameTrack && prevCtx?.unavailableQualities instanceof Set
         ? new Set(prevCtx.unavailableQualities)
         : new Set(),
+      attemptedRoutes,
     };
+    if (typeof _cancelDesktopMusicFallbackTimer === 'function') _cancelDesktopMusicFallbackTimer();
 
     $('player-title-text').textContent = req.vod_name;
     $('player-episode-text').textContent = `${req.route_name} · ${req.episode_name}`;
@@ -3080,7 +3086,24 @@ async function startPlayback(req, episodeList = []) {
       state.isWebviewLive = /^(webview|video):\/\//i.test(String(req?.url || '').trim());
       const enterVisualPromise = enterPlayerVisualMode(); hidePlayerErrorCard(); if (!state.isWebviewLive) showPlayerLoadingOverlay('正在解析/加载视频...'); else hidePlayerLoadingOverlay();
     const playReq = { ...req, incognito: Boolean(state.incognitoPlay) };
-    const [, playRes] = await Promise.all([enterVisualPromise, invoke('player_play', { req: playReq })]); if (playRes && (playRes.error || playRes.ok === false)) { state.isWebviewLive = false; window.solisDriveAuth?.handlePlaybackAuthError(req, episodeList, playRes.error || ''); showPlayerErrorCard('起播失败：' + (playRes.error || '未能解析有效播放地址')); return; } if (!String(req?.url || '').trim() && !(playRes && (playRes.effective_url || playRes.stream_url || playRes.relay_url))) { state.isWebviewLive = false; showPlayerErrorCard('未能解析到有效播放地址，请检查片源或切换线路'); return; }
+    const [, playRes] = await Promise.all([enterVisualPromise, invoke('player_play', { req: playReq })]);
+    if (playRes && (playRes.error || playRes.ok === false)) {
+      state.isWebviewLive = false;
+      if (isLikelyAudioRoute(req, req?.url || '') && typeof _tryFallbackDesktopMusicQuality === 'function' && _tryFallbackDesktopMusicQuality(playRes.error || '解析失败')) {
+        return;
+      }
+      window.solisDriveAuth?.handlePlaybackAuthError(req, episodeList, playRes.error || '');
+      showPlayerErrorCard('起播失败：' + (playRes.error || '未能解析有效播放地址'));
+      return;
+    }
+    if (!String(req?.url || '').trim() && !(playRes && (playRes.effective_url || playRes.stream_url || playRes.relay_url))) {
+      state.isWebviewLive = false;
+      if (isLikelyAudioRoute(req, '') && typeof _tryFallbackDesktopMusicQuality === 'function' && _tryFallbackDesktopMusicQuality('未能解析有效播放地址')) {
+        return;
+      }
+      showPlayerErrorCard('未能解析到有效播放地址，请检查片源或切换线路');
+      return;
+    }
     if (state.isWebviewLive) {
       hidePlayerLoadingOverlay();
       hidePlayerErrorCard();
@@ -3102,12 +3125,16 @@ async function startPlayback(req, episodeList = []) {
     const resolvedUrl = state.playerContext.relayUrl || req.url || '';
     if (isLikelyAudioRoute(req, resolvedUrl)) {
       enterMusicVisualMode(req);
+      if (typeof _armDesktopMusicFallbackTimer === 'function') _armDesktopMusicFallbackTimer();
     } else {
       exitMusicVisualMode();
     }
     void refreshLibrary().then(() => renderHeroBanner()).catch(() => {});
     renderHeroBanner();
   } catch (err) {
+    if (isLikelyAudioRoute(req, req?.url || '') && typeof _tryFallbackDesktopMusicQuality === 'function' && _tryFallbackDesktopMusicQuality(err?.message || String(err || '起播异常'))) {
+      return;
+    }
     window.solisDriveAuth?.handlePlaybackAuthError(req, episodeList, err?.message || String(err || ''));
       showPlayerErrorCard('起播失败：' + (err?.message || String(err || '未知错误'))); showToast(`播放失败: ${err}`);
     if (String(err).includes('libmpv')) {
@@ -5279,7 +5306,7 @@ function initMisaPlayerControls() {
   $('btn-center-play')?.addEventListener('click', () => { wake(); if ($('btn-play-pause')) $('btn-play-pause').click(); else invoke('player_toggle_pause').catch(() => {}); });
   $('btn-center-next')?.addEventListener('click', () => { wake(); if (typeof playNextEpisode === 'function') playNextEpisode(); else $('btn-next-ep')?.click(); });
   $('btn-player-reload')?.addEventListener('click', () => { wake(); if (typeof reloadCurrentPlayback === 'function') reloadCurrentPlayback(); });
-  (() => { if (!document.getElementById('sr-player-bar-3col-style')) { const s = document.createElement('style'); s.id = 'sr-player-bar-3col-style'; s.textContent = `.player-icon-bar { display: flex !important; justify-content: space-between !important; align-items: center !important; width: 100% !important; gap: 10px !important; flex-wrap: nowrap !important; } .player-bar-left { display: flex; align-items: center; gap: 6px; justify-content: flex-start; flex: 0 0 auto; } .player-bar-right { display: flex; align-items: center; gap: 6px; justify-content: flex-end; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; } .player-bar-right::-webkit-scrollbar { display: none; } .sr-player-loading-overlay { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(6, 9, 15, 0.58); backdrop-filter: blur(4px); z-index: 28; pointer-events: none; color: #f8fafc; } .sr-player-loading-spinner { width: 44px; height: 44px; border-radius: 999px; border: 3px solid rgba(255, 255, 255, 0.22); border-top-color: #38bdf8; animation: sr-spin 0.85s linear infinite; } @keyframes sr-spin { to { transform: rotate(360deg); } } .sr-player-loading-text { font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: rgba(248, 250, 252, 0.94); text-shadow: 0 2px 8px rgba(0,0,0,0.65); } .sr-player-error-card { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; text-align: center; gap: 12px; width: min(440px, calc(100% - 32px)); padding: 24px 22px; border-radius: 18px; background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(248, 113, 113, 0.42); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55); backdrop-filter: blur(12px); z-index: 35; pointer-events: auto; color: #f8fafc; } .sr-player-error-badge { font-size: 13px; font-weight: 700; color: #fca5a5; letter-spacing: 0.04em; } .sr-player-error-title { font-size: 18px; font-weight: 700; color: #ffffff; } .sr-player-error-reason { font-size: 13px; line-height: 1.55; color: rgba(226, 232, 240, 0.88); word-break: break-word; } .sr-player-error-actions { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 6px; } .sr-player-error-btn { height: 36px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.1); color: #f8fafc; font-size: 13px; font-weight: 600; cursor: pointer; } .sr-player-error-btn.primary { background: #0ea5e9; border-color: #38bdf8; color: #ffffff; }`; document.head.appendChild(s); } const bar = document.querySelector('.player-icon-bar'); if (bar) { const btnRefresh = $('btn-bar-refresh') || $('btn-player-reload'); const btnVolume = $('btn-bar-volume') || $('btn-bar-vol') || bar.querySelector('[id*="vol"], [title*="音量"], [aria-label*="音量"]'); const btnPrev = $('btn-bar-prev'); const btnPlay = $('btn-bar-play'); const btnNext = $('btn-bar-next'); $('sr-center-transport')?.remove(); const leftGroup = document.createElement('div'); leftGroup.className = 'player-bar-left'; const rightGroup = document.createElement('div'); rightGroup.className = 'player-bar-right'; const leftBtns = [btnRefresh, btnVolume].filter(Boolean); leftBtns.forEach(el => leftGroup.appendChild(el)); const excluded = new Set([btnPrev, btnPlay, btnNext, ...leftBtns].filter(Boolean)); Array.from(bar.children).forEach(el => { if (!excluded.has(el)) rightGroup.appendChild(el); }); bar.innerHTML = ''; bar.append(leftGroup, rightGroup); } window.ensurePlayerStatusOverlays = () => { const host = $('player-viewport') || $('view-player'); if (!host) return { loading: null, error: null }; let loading = $('sr-player-loading-overlay'); if (!loading) { loading = document.createElement('div'); loading.id = 'sr-player-loading-overlay'; loading.className = 'sr-player-loading-overlay'; loading.innerHTML = '<div class="sr-player-loading-spinner"></div><div id="sr-player-loading-text" class="sr-player-loading-text">正在解析/加载视频...</div>'; host.appendChild(loading); } let error = $('sr-player-error-card'); if (!error) { error = document.createElement('div'); error.id = 'sr-player-error-card'; error.className = 'sr-player-error-card'; error.innerHTML = '<div class="sr-player-error-badge">播放异常</div><div class="sr-player-error-title">视频加载失败</div><div id="sr-player-error-reason" class="sr-player-error-reason">请检查网络连接或切换线路重试</div><div class="sr-player-error-actions"><button id="sr-btn-retry-play" class="sr-player-error-btn primary" type="button">重试播放</button><button id="sr-btn-error-back" class="sr-player-error-btn" type="button">返回</button></div>'; host.appendChild(error); $('sr-btn-retry-play')?.addEventListener('click', () => { hidePlayerErrorCard(); showPlayerLoadingOverlay('正在重试播放...'); if (state.playerContext?.req && typeof startPlayback === 'function') { startPlayback(state.playerContext.req, state.playerContext.episodeList || []); } else if (typeof reloadCurrentPlayback === 'function') { reloadCurrentPlayback(); } }); $('sr-btn-error-back')?.addEventListener('click', () => { hidePlayerErrorCard(); hidePlayerLoadingOverlay(); if ($('btn-player-back')) $('btn-player-back').click(); else if (typeof exitPlayerVisualMode === 'function') { exitPlayerVisualMode(); switchView('home'); } }); } return { loading, error }; }; window.showPlayerLoadingOverlay = (text = '正在解析/加载视频...') => { const { loading, error } = ensurePlayerStatusOverlays(); if (error) error.style.display = 'none'; const textEl = $('sr-player-loading-text'); if (textEl) textEl.textContent = text; if (loading) loading.style.display = 'flex'; syncViewportToNative(); }; window.hidePlayerLoadingOverlay = () => { const loading = $('sr-player-loading-overlay'); if (loading) loading.style.display = 'none'; if (state.currentView === 'player' && !isPlayerStatusOverlayVisible()) syncViewportToNative(); }; window.showPlayerErrorCard = (reason = '播放遇到未知错误，请重试或返回') => { const loading = $('sr-player-loading-overlay'); if (loading) loading.style.display = 'none'; const { error } = ensurePlayerStatusOverlays(); const reasonEl = $('sr-player-error-reason'); if (reasonEl) reasonEl.textContent = String(reason || '播放遇到未知错误，请重试或返回'); if (error) error.style.display = 'flex'; syncViewportToNative(); }; window.hidePlayerErrorCard = () => { const error = $('sr-player-error-card'); if (error) error.style.display = 'none'; if (state.currentView === 'player' && !isPlayerStatusOverlayVisible()) syncViewportToNative(); }; window.updatePlayerStatusFromTelemetry = (t) => { if (!t) return; if (state.isWebviewLive) { hidePlayerLoadingOverlay(); return; } const isErr = t.state === 'error' || Boolean(t.error) || Boolean(t.error_message); if (isErr) { showPlayerErrorCard('播放失败：' + (t.error_message || t.error || '播放器内部错误')); return; } const isReady = !t.eof && (t.video_width > 0 || Number(t.time_pos || 0) > 0.2 || t.playing === true); if (isReady && t.state !== 'buffering' && !t.buffering) { state.abnormalStopStreak = 0; hidePlayerLoadingOverlay(); hidePlayerErrorCard(); return; } if (t.state === 'buffering' || t.buffering) { const errEl = $('sr-player-error-card'); const errVisible = Boolean(errEl && errEl.style.display === 'flex'); const alreadyActive = Boolean(state.playbackSeenActive || t.video_width > 0 || Number(t.time_pos || 0) > 0.5); if (!alreadyActive && !errVisible) { showPlayerLoadingOverlay('正在缓冲...'); } return; } const elapsed = Date.now() - (state.playbackStartedAt || 0); const abnormalStop = ((t.state === 'stopped' && elapsed > 1500) || (t.state === 'idle' && elapsed > 4000) || (t.eof && !state.playbackSeenActive && elapsed > 1500)) && state.playerContext && !state.autoNextTriggered && (Number(t.duration || 0) <= 0 || Number(t.time_pos || 0) < Math.max(1, Number(t.duration || 0) - 2)); if (abnormalStop) { state.abnormalStopStreak = (state.abnormalStopStreak || 0) + 1; if (state.abnormalStopStreak >= 3) { showPlayerErrorCard('播放器异常停止，未能继续播放'); } } else { state.abnormalStopStreak = 0; } }; ensurePlayerStatusOverlays(); })();
+  (() => { if (!document.getElementById('sr-player-bar-3col-style')) { const s = document.createElement('style'); s.id = 'sr-player-bar-3col-style'; s.textContent = `.player-icon-bar { display: flex !important; justify-content: space-between !important; align-items: center !important; width: 100% !important; gap: 10px !important; flex-wrap: nowrap !important; } .player-bar-left { display: flex; align-items: center; gap: 6px; justify-content: flex-start; flex: 0 0 auto; } .player-bar-right { display: flex; align-items: center; gap: 6px; justify-content: flex-end; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; } .player-bar-right::-webkit-scrollbar { display: none; } .sr-player-loading-overlay { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(6, 9, 15, 0.58); backdrop-filter: blur(4px); z-index: 28; pointer-events: none; color: #f8fafc; } .sr-player-loading-spinner { width: 44px; height: 44px; border-radius: 999px; border: 3px solid rgba(255, 255, 255, 0.22); border-top-color: #38bdf8; animation: sr-spin 0.85s linear infinite; } @keyframes sr-spin { to { transform: rotate(360deg); } } .sr-player-loading-text { font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: rgba(248, 250, 252, 0.94); text-shadow: 0 2px 8px rgba(0,0,0,0.65); } .sr-player-error-card { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: none; flex-direction: column; align-items: center; text-align: center; gap: 12px; width: min(440px, calc(100% - 32px)); padding: 24px 22px; border-radius: 18px; background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(248, 113, 113, 0.42); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55); backdrop-filter: blur(12px); z-index: 35; pointer-events: auto; color: #f8fafc; } .sr-player-error-badge { font-size: 13px; font-weight: 700; color: #fca5a5; letter-spacing: 0.04em; } .sr-player-error-title { font-size: 18px; font-weight: 700; color: #ffffff; } .sr-player-error-reason { font-size: 13px; line-height: 1.55; color: rgba(226, 232, 240, 0.88); word-break: break-word; } .sr-player-error-actions { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 6px; } .sr-player-error-btn { height: 36px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.1); color: #f8fafc; font-size: 13px; font-weight: 600; cursor: pointer; } .sr-player-error-btn.primary { background: #0ea5e9; border-color: #38bdf8; color: #ffffff; }`; document.head.appendChild(s); } const bar = document.querySelector('.player-icon-bar'); if (bar) { const btnRefresh = $('btn-bar-refresh') || $('btn-player-reload'); const btnVolume = $('btn-bar-volume') || $('btn-bar-vol') || bar.querySelector('[id*="vol"], [title*="音量"], [aria-label*="音量"]'); const btnPrev = $('btn-bar-prev'); const btnPlay = $('btn-bar-play'); const btnNext = $('btn-bar-next'); $('sr-center-transport')?.remove(); const leftGroup = document.createElement('div'); leftGroup.className = 'player-bar-left'; const rightGroup = document.createElement('div'); rightGroup.className = 'player-bar-right'; const leftBtns = [btnRefresh, btnVolume].filter(Boolean); leftBtns.forEach(el => leftGroup.appendChild(el)); const excluded = new Set([btnPrev, btnPlay, btnNext, ...leftBtns].filter(Boolean)); Array.from(bar.children).forEach(el => { if (!excluded.has(el)) rightGroup.appendChild(el); }); bar.innerHTML = ''; bar.append(leftGroup, rightGroup); } window.ensurePlayerStatusOverlays = () => { const host = $('player-viewport') || $('view-player'); if (!host) return { loading: null, error: null }; let loading = $('sr-player-loading-overlay'); if (!loading) { loading = document.createElement('div'); loading.id = 'sr-player-loading-overlay'; loading.className = 'sr-player-loading-overlay'; loading.innerHTML = '<div class="sr-player-loading-spinner"></div><div id="sr-player-loading-text" class="sr-player-loading-text">正在解析/加载视频...</div>'; host.appendChild(loading); } let error = $('sr-player-error-card'); if (!error) { error = document.createElement('div'); error.id = 'sr-player-error-card'; error.className = 'sr-player-error-card'; error.innerHTML = '<div class="sr-player-error-badge">播放异常</div><div class="sr-player-error-title">视频加载失败</div><div id="sr-player-error-reason" class="sr-player-error-reason">请检查网络连接或切换线路重试</div><div class="sr-player-error-actions"><button id="sr-btn-retry-play" class="sr-player-error-btn primary" type="button">重试播放</button><button id="sr-btn-error-back" class="sr-player-error-btn" type="button">返回</button></div>'; host.appendChild(error); $('sr-btn-retry-play')?.addEventListener('click', () => { hidePlayerErrorCard(); showPlayerLoadingOverlay('正在重试播放...'); if (state.playerContext?.req && typeof startPlayback === 'function') { startPlayback(state.playerContext.req, state.playerContext.episodeList || []); } else if (typeof reloadCurrentPlayback === 'function') { reloadCurrentPlayback(); } }); $('sr-btn-error-back')?.addEventListener('click', () => { hidePlayerErrorCard(); hidePlayerLoadingOverlay(); if ($('btn-player-back')) $('btn-player-back').click(); else if (typeof exitPlayerVisualMode === 'function') { exitPlayerVisualMode(); switchView('home'); } }); } return { loading, error }; }; window.showPlayerLoadingOverlay = (text = '正在解析/加载视频...') => { const { loading, error } = ensurePlayerStatusOverlays(); if (error) error.style.display = 'none'; const textEl = $('sr-player-loading-text'); if (textEl) textEl.textContent = text; if (loading) loading.style.display = 'flex'; syncViewportToNative(); }; window.hidePlayerLoadingOverlay = () => { const loading = $('sr-player-loading-overlay'); if (loading) loading.style.display = 'none'; if (state.currentView === 'player' && !isPlayerStatusOverlayVisible()) syncViewportToNative(); }; window.showPlayerErrorCard = (reason = '播放遇到未知错误，请重试或返回') => { const loading = $('sr-player-loading-overlay'); if (loading) loading.style.display = 'none'; const { error } = ensurePlayerStatusOverlays(); const reasonEl = $('sr-player-error-reason'); if (reasonEl) reasonEl.textContent = String(reason || '播放遇到未知错误，请重试或返回'); if (error) error.style.display = 'flex'; syncViewportToNative(); }; window.hidePlayerErrorCard = () => { const error = $('sr-player-error-card'); if (error) error.style.display = 'none'; if (state.currentView === 'player' && !isPlayerStatusOverlayVisible()) syncViewportToNative(); }; window.updatePlayerStatusFromTelemetry = (t) => { if (!t) return; if (state.isWebviewLive) { hidePlayerLoadingOverlay(); return; } const isErr = t.state === 'error' || Boolean(t.error) || Boolean(t.error_message); if (isErr) { if (state.audioVisualMode && typeof _tryFallbackDesktopMusicQuality === 'function' && _tryFallbackDesktopMusicQuality(t.error_message || t.error || '播放错误')) return; showPlayerErrorCard('播放失败：' + (t.error_message || t.error || '播放器内部错误')); return; } const isReady = !t.eof && (t.video_width > 0 || Number(t.time_pos || 0) > 0.2 || t.playing === true); if (isReady && t.state !== 'buffering' && !t.buffering) { state.abnormalStopStreak = 0; if (typeof _cancelDesktopMusicFallbackTimer === 'function') _cancelDesktopMusicFallbackTimer(); hidePlayerLoadingOverlay(); hidePlayerErrorCard(); return; } if (t.state === 'buffering' || t.buffering) { const errEl = $('sr-player-error-card'); const errVisible = Boolean(errEl && errEl.style.display === 'flex'); const alreadyActive = Boolean(state.playbackSeenActive || t.video_width > 0 || Number(t.time_pos || 0) > 0.5); if (!alreadyActive && !errVisible) { showPlayerLoadingOverlay('正在缓冲...'); } return; } const elapsed = Date.now() - (state.playbackStartedAt || 0); const abnormalStop = ((t.state === 'stopped' && elapsed > 1500) || (t.state === 'idle' && elapsed > 4000) || (t.eof && !state.playbackSeenActive && elapsed > 1500)) && state.playerContext && !state.autoNextTriggered && (Number(t.duration || 0) <= 0 || Number(t.time_pos || 0) < Math.max(1, Number(t.duration || 0) - 2)); if (abnormalStop) { state.abnormalStopStreak = (state.abnormalStopStreak || 0) + 1; if (state.audioVisualMode && state.abnormalStopStreak >= 2 && typeof _tryFallbackDesktopMusicQuality === 'function' && _tryFallbackDesktopMusicQuality('高音质加载失败')) return; if (state.abnormalStopStreak >= 3) { showPlayerErrorCard('播放器异常停止，未能继续播放'); } } else { state.abnormalStopStreak = 0; } }; ensurePlayerStatusOverlays(); })();
   listenEvent('mpv-canvas-mousemove', () => {
     if (state.currentView === 'player')if (Date.now() - (state.hudHiddenAt || 0) > 450)  wakePlayerHud();
   });
@@ -8990,6 +9017,133 @@ function getAvailableDesktopMusicRoutes(ctx) {
   return filtered.length > 0 ? filtered : all;
 }
 
+const _DESKTOP_QUALITY_RANK = ['master', 'atmos_plus', 'atmos', 'hires', 'flac', '320k', '128k'];
+let _desktopMusicFallbackTimer = null;
+
+function _cancelDesktopMusicFallbackTimer() {
+  if (_desktopMusicFallbackTimer) {
+    clearTimeout(_desktopMusicFallbackTimer);
+    _desktopMusicFallbackTimer = null;
+  }
+}
+
+function _armDesktopMusicFallbackTimer() {
+  _cancelDesktopMusicFallbackTimer();
+  const ctxSnap = state.playerContext;
+  const routeSnap = String(ctxSnap?.req?.route_name || '');
+  const idxSnap = Number(ctxSnap?.req?.episode_index || 0);
+  _desktopMusicFallbackTimer = setTimeout(() => {
+    _desktopMusicFallbackTimer = null;
+    if (!state.audioVisualMode || state.playbackSeenActive) return;
+    const curCtx = state.playerContext;
+    if (!curCtx || String(curCtx?.req?.route_name || '') !== routeSnap || Number(curCtx?.req?.episode_index || 0) !== idxSnap) return;
+    _tryFallbackDesktopMusicQuality('高音质加载超时');
+  }, 8000);
+}
+
+function _tryFallbackDesktopMusicQuality(reason = '') {
+  _cancelDesktopMusicFallbackTimer();
+  const ctx = state.playerContext;
+  if (!ctx || !ctx.req) return false;
+  const routes = Array.isArray(ctx.routes) ? ctx.routes.filter((r) => Array.isArray(r?.episodes) && r.episodes.length > 0) : [];
+  if (routes.length <= 1) return false;
+  if (!(ctx.unavailableQualities instanceof Set)) ctx.unavailableQualities = new Set();
+  if (!(ctx.attemptedRoutes instanceof Set)) ctx.attemptedRoutes = new Set();
+
+  const curRouteName = String(ctx.req.route_name || '').trim();
+  if (curRouteName) ctx.attemptedRoutes.add(curRouteName);
+  [_extractDesktopRouteQualityKey(curRouteName), ctx.actualQualityKey, ctx.requestedQualityKey].forEach((k) => {
+    const nk = _normalizeDesktopQualityKey(k || '');
+    if (nk) ctx.unavailableQualities.add(nk);
+  });
+
+  const supported = ctx.trackSupportedQualities instanceof Set ? ctx.trackSupportedQualities : new Set();
+  const rankOf = (r) => {
+    const qk = _extractDesktopRouteQualityKey(r?.name) || '';
+    const idx = _DESKTOP_QUALITY_RANK.indexOf(qk);
+    return idx >= 0 ? idx : _DESKTOP_QUALITY_RANK.length + 1;
+  };
+  const candidates = routes.filter((r) => {
+    if (!r?.name || r.name === curRouteName) return false;
+    if (ctx.attemptedRoutes.has(r.name)) return false;
+    const qk = _extractDesktopRouteQualityKey(r.name);
+    if (qk && ctx.unavailableQualities.has(qk)) return false;
+    return true;
+  }).sort((a, b) => {
+    const qa = _extractDesktopRouteQualityKey(a.name);
+    const qb = _extractDesktopRouteQualityKey(b.name);
+    const sa = (supported.size > 0 && qa && supported.has(qa)) ? 0 : 1;
+    const sb = (supported.size > 0 && qb && supported.has(qb)) ? 0 : 1;
+    if (sa !== sb) return sa - sb;
+    return rankOf(a) - rankOf(b);
+  });
+
+  const nextRoute = candidates[0];
+  if (!nextRoute) return false;
+  ctx.attemptedRoutes.add(nextRoute.name);
+
+  const curEpName = String(ctx.req.episode_name || '').trim();
+  const curEpIdx = Math.max(0, Number(ctx.req.episode_index || 0));
+  const eps = nextRoute.episodes || [];
+  let nextIdx = eps.findIndex((e) => String(e?.name || '').trim() === curEpName);
+  if (nextIdx < 0) nextIdx = Math.min(curEpIdx, Math.max(0, eps.length - 1));
+  const ep = eps[nextIdx];
+  if (!ep) return false;
+
+  const nextQKey = _extractDesktopRouteQualityKey(nextRoute.name) || '';
+  const nextLabel = nextQKey ? _formatDesktopQualityLabel(nextQKey) : nextRoute.name;
+  showToast(`当前音质暂不可用，已自动切换为 ${nextLabel}`, 2000);
+  const nextReq = {
+    ...ctx.req,
+    route_name: nextRoute.name,
+    episode_index: nextIdx,
+    episode_name: ep.name,
+    url: ep.url,
+    start_pos_secs: 0,
+    use_relay: !String(ep.url || '').includes('.m3u8'),
+  };
+  startPlayback(nextReq, eps);
+  return true;
+}
+
+function _getDesktopQualityVisual(qualityKey, fallbackLabel) {
+  const norm = _normalizeDesktopQualityKey(qualityKey || fallbackLabel || '');
+  if (norm === 'master') {
+    return {
+      cls: 'music-q-master',
+      iconSvg: '<svg class="music-q-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm0 2h14v2H5v-2z"/></svg>',
+    };
+  }
+  if (norm === 'atmos_plus' || norm === 'atmos') {
+    return {
+      cls: 'music-q-atmos',
+      iconSvg: '<svg class="music-q-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M8.5 8.5a5 5 0 0 0 0 7"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M5.5 5.5a9 9 0 0 0 0 13"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
+    };
+  }
+  if (norm === 'hires') {
+    return {
+      cls: 'music-q-hires',
+      iconSvg: '<svg class="music-q-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.6 6.2L21 9l-4.8 4.2L17.6 20 12 16.5 6.4 20l1.4-6.8L3 9l6.4-.8L12 2z"/></svg>',
+    };
+  }
+  if (norm === 'flac') {
+    return {
+      cls: 'music-q-flac',
+      iconSvg: '<svg class="music-q-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"/></svg>',
+    };
+  }
+  if (norm === '320k') {
+    return {
+      cls: 'music-q-320k',
+      iconSvg: '<svg class="music-q-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>',
+    };
+  }
+  return {
+    cls: 'music-q-128k',
+    iconSvg: '<svg class="music-q-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>',
+  };
+}
+
 function refreshDesktopMusicControls() {
   _updateDesktopPlayModeBtn();
   const listBtn = $('btn-music-queue');
@@ -9008,8 +9162,11 @@ function refreshDesktopMusicControls() {
     qBtn.classList.add('hidden');
     return;
   }
-  qBtn.classList.remove('hidden');
-  qBtn.textContent = routes.length > 1 ? `音质·${displayQuality} ▾` : `音质·${displayQuality}`;
+  const vis = _getDesktopQualityVisual(ctx?.actualQualityKey || _extractDesktopRouteQualityKey(curRoute) || '', displayQuality);
+  qBtn.classList.remove('hidden', 'music-q-master', 'music-q-atmos', 'music-q-hires', 'music-q-flac', 'music-q-320k', 'music-q-128k');
+  qBtn.classList.add(vis.cls);
+  const arrow = routes.length > 1 ? ' ▾' : '';
+  qBtn.innerHTML = `${vis.iconSvg}<span>${escapeHtml(displayQuality)}${arrow}</span>`;
   qBtn.classList.toggle('active', routes.length > 1);
   qBtn.disabled = routes.length <= 1;
 }
@@ -9037,9 +9194,13 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
   routes.forEach((route) => {
     const opt = document.createElement('button');
     opt.type = 'button';
-    opt.className = 'music-quality-opt' + (route.name === curRouteName ? ' active' : '');
-    const actualTag = route.name === curRouteName && ctx?.actualQualityLabel ? ` · ${ctx.actualQualityLabel}` : '';
-    opt.textContent = route.name === curRouteName ? `${route.name}${actualTag}（当前）` : route.name;
+    const isCur = route.name === curRouteName;
+    const rowQKey = isCur && ctx?.actualQualityKey ? ctx.actualQualityKey : (_extractDesktopRouteQualityKey(route.name) || '');
+    const vis = _getDesktopQualityVisual(rowQKey, isCur ? ctx?.actualQualityLabel : route.name);
+    opt.className = `music-quality-opt ${vis.cls}${isCur ? ' active' : ''}`;
+    const actualTag = isCur && ctx?.actualQualityLabel ? ` · ${ctx.actualQualityLabel}` : '';
+    const labelText = isCur ? `${route.name}${actualTag}（当前）` : route.name;
+    opt.innerHTML = `${vis.iconSvg}<span>${escapeHtml(labelText)}</span>`;
     opt.onclick = () => {
       menu.remove();
       if (route.name === curRouteName) return;
