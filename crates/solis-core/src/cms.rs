@@ -2550,11 +2550,19 @@ fn normalize_live_stream_entry(raw_url: &str, fallback_ua: Option<String>) -> Op
         }
     }
     let lower = url_part.to_ascii_lowercase();
+    // 自动为 ottiptv.cc 直播中转站补全所需 User-Agent
+    if lower.contains("ottiptv.cc") && ua_out.as_deref().map(str::trim).unwrap_or("").is_empty() {
+        ua_out = Some("okHttp/Mod-1.5.0.0".to_string());
+    }
     if lower.starts_with("http://")
         || lower.starts_with("https://")
         || lower.starts_with("rtmp://")
         || lower.starts_with("rtsp://")
         || lower.starts_with("mms://")
+        || lower.starts_with("webview://http://")
+        || lower.starts_with("webview://https://")
+        || lower.starts_with("video://http://")
+        || lower.starts_with("video://https://")
     {
         Some((url_part.to_string(), ua_out))
     } else {

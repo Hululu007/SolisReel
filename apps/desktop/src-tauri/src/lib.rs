@@ -795,6 +795,48 @@ async fn player_play(
         }
     }
     let lower_resolved = req.url.to_ascii_lowercase();
+    // 适配 Newbox_webview.txt 等直播源中的 webview:// 与 video:// 网页直播协议：自动走隐藏 WebView2 嗅探真实 m3u8/flv 流
+    if lower_resolved.starts_with("webview://") || lower_resolved.starts_with("video://") {
+        let stripped = req
+            .url
+            .strip_prefix("webview://")
+            .or_else(|| req.url.strip_prefix("WEBVIEW://"))
+            .or_else(|| req.url.strip_prefix("video://"))
+            .or_else(|| req.url.strip_prefix("VIDEO://"))
+            .unwrap_or(&req.url)
+            .trim()
+            .to_string();
+        state.core.logs.push(
+            "info",
+            "player",
+            format!("sniffing webview/video live url: {stripped}"),
+        );
+        match state
+            .sniffer
+            .sniff_media_url(&app, &state.core.logs, &state.core.relay, &stripped, 16)
+            .await
+        {
+            Ok(sniffed) => {
+                req.url = sniffed.url;
+                for (k, v) in sniffed.headers {
+                    req.custom_headers.entry(k).or_insert(v);
+                }
+            }
+            Err(err) => {
+                return Err(format!("网页直播嗅探未捕获到流地址，请切换其他频道或稍后重试: {err}"));
+            }
+        }
+    }
+    let lower_resolved = req.url.to_ascii_lowercase();
+    if lower_resolved.contains("ottiptv.cc")
+        && !req
+            .custom_headers
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case("user-agent"))
+    {
+        req.custom_headers
+            .insert("User-Agent".to_string(), "okHttp/Mod-1.5.0.0".to_string());
+    }
 let prefix_127 = format!("http://{}:9978/proxy", "127.0.0.1");
 let prefix_local = format!("http://{}:9978/proxy", "localhost");
 if lower_resolved.starts_with("proxy://") || lower_resolved.starts_with(&prefix_127) || lower_resolved.starts_with(&prefix_local) { if let Some(bridge) = state.core.spider.get_bridge("jvm").or_else(|| state.core.spider.get_bridge("js")).or_else(|| state.core.spider.get_bridge("python")) { let bridge_base = bridge.trim_end_matches('/'); if !bridge_base.is_empty() { if lower_resolved.starts_with("proxy://") { let rest = req.url[8..].trim_start_matches('?').trim_start_matches('/'); req.url = if rest.is_empty() { format!("{}/proxy", bridge_base) } else { format!("{}/proxy?{}", bridge_base, rest) }; } else if lower_resolved.starts_with(&prefix_127) { req.url = format!("{}/proxy{}", bridge_base, &req.url[prefix_127.len()..]); } else if lower_resolved.starts_with(&prefix_local) { req.url = format!("{}/proxy{}", bridge_base, &req.url[prefix_local.len()..]); } } } }

@@ -171,8 +171,8 @@ fn build_sniffer_script(session_id: &str, callback_base: &str) -> Result<String>
 
   const SESSION_ID = {session_json};
   const CALLBACK_BASE = {cb_json};
-  const MEDIA_RE = /\.(m3u8|mp4|flv|mpd|mkv)(?:$|[?#&])|\/(hls|m3u8)\b|[?&](type=m3u8|mime=video)/i;
-  const IGNORE_RE = /\.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|json)(?:$|[?#])|doubleclick|googlesyndication|cnzz|hm\.baidu/i;
+  const MEDIA_RE = /\.(m3u8|mp4|flv|mpd|mkv)(?:$|[?#&])|\/(hls|m3u8|liveplay|livestream)\b|[?&](type=m3u8|mime=video|format=m3u8|format=flv)/i;
+  const IGNORE_RE = /\.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|json|html|shtml)(?:$|[?#])|doubleclick|googlesyndication|cnzz|hm\.baidu/i;
   let reported = false;
 
   function normalizeMediaUrl(raw) {{
@@ -267,6 +267,20 @@ fn build_sniffer_script(session_id: &str, callback_base: &str) -> Result<String>
     }};
   }}
 
+  try {{
+    if (typeof PerformanceObserver === 'function') {{
+      const po = new PerformanceObserver(function(list) {{
+        if (reported) return;
+        const entries = list.getEntries();
+        for (let i = 0; i < entries.length; i++) {{
+          if (entries[i] && entries[i].name) report(entries[i].name);
+          if (reported) break;
+        }}
+      }});
+      po.observe({{ entryTypes: ['resource'] }});
+    }}
+  }} catch (_) {{}}
+
   function scanDom() {{
     if (reported) return;
     try {{
@@ -275,6 +289,13 @@ fn build_sniffer_script(session_id: &str, callback_base: &str) -> Result<String>
         const el = nodes[i];
         report(el.currentSrc || el.src || el.getAttribute('src'));
         if (reported) break;
+      }}
+      if (!reported && typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {{
+        const resEntries = performance.getEntriesByType('resource') || [];
+        for (let i = resEntries.length - 1; i >= 0; i--) {{
+          if (resEntries[i] && resEntries[i].name) report(resEntries[i].name);
+          if (reported) break;
+        }}
       }}
     }} catch (_) {{}}
   }}
