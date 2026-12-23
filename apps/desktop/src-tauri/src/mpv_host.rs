@@ -1261,6 +1261,9 @@ impl MpvHost {
                 || url_lower.starts_with("mms://")
                 || url_lower.starts_with("mmsh://")
                 || url_lower.contains("/live/")
+                || url_lower.contains("hdtv.php")
+                || url_lower.contains("live.php")
+                || url_lower.contains("iptv.php")
                 || url_lower.contains("ottiptv.cc")
                 || url_lower.contains("douyucdn")
                 || url_lower.contains("huya.com")
@@ -1272,10 +1275,16 @@ impl MpvHost {
             inst.set_prop_str("interpolation", "no");
             inst.set_prop_str("video-sync", "audio");
             inst.set_prop_str("deinterlace", "auto");
+            inst.set_prop_str("demuxer-lavf-probesize", "524288");
+            inst.set_prop_str("demuxer-lavf-analyzeduration", "0.8");
+            inst.set_prop_str("cache-pause-wait", "0.5");
             // 央视/地方台 HLS 与 FLV 直播流常含非对齐/隔行/动态码率切换，D3D11VA auto-copy 易出现纯绿屏或顶部彩色花屏；
             // 直播流统一切换为纯软解（1080p CPU 占用极低且 100% 稳定），点播 4K 仍保留硬件解码。
             inst.set_prop_str("hwdec", "no");
         } else {
+            inst.set_prop_str("demuxer-lavf-probesize", "2097152");
+            inst.set_prop_str("demuxer-lavf-analyzeduration", "1.5");
+            inst.set_prop_str("cache-pause-wait", "2.0");
             // 嵌入式 --wid 渲染下将 auto-safe 自动升级为 auto-copy，避免 D3D11VA 零拷贝导致 4K/10-bit 有声音无画面
             let effective_hwdec = match settings.hwdec.as_str() {
                 "no" => "no",

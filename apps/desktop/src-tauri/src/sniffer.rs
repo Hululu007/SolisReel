@@ -416,6 +416,9 @@ pub fn sync_live_webview_viewport(
                     SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 );
             }
+            let _ = live_win.eval(
+                "try{window.dispatchEvent(new Event('resize'));var b=document.body;if(b){b.style.background='#000';b.style.opacity='0.999';requestAnimationFrame(function(){b.style.opacity='1';});}}catch(_){}",
+            );
         } else {
             let _ = live_win.hide();
         }
@@ -485,6 +488,7 @@ pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Resu
         .shadow(false)
         .resizable(false)
         .focused(false)
+        .background_color(tauri::window::Color(0, 0, 0, 255))
         .visible(true)
         .initialization_script_for_all_frames(fullscreen_video_script)
         .build()
