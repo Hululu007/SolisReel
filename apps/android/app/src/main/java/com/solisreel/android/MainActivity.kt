@@ -6720,13 +6720,12 @@ if (showDownloaderPickerDialog) {
                             val req = android.app.DownloadManager.Request(Uri.parse(dlUrl))
                                 .setTitle(session.title)
                                 .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "${session.title.replace(Regex("[\\\\/:*?\"<>|]"), "_",
-                    modifier = Modifier.tvFocusHighlight())}.mp4")
+                                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "${session.title.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.mp4")
                             dm.enqueue(req)
                             Toast.makeText(context, "已加入系统下载队列", Toast.LENGTH_SHORT).show()
                         }.onFailure { Toast.makeText(context, "系统下载失败: ${it.message}", Toast.LENGTH_SHORT).show() }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().tvFocusHighlight()
                 ) { Text("使用系统 Downloads 下载") }
                 TextButton(
                     onClick = {
