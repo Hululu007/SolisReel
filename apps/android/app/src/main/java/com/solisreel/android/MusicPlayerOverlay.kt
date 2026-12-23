@@ -965,6 +965,24 @@ fun MusicPlayerScreen(
         activeLyricIndex(state.lyrics, state.positionMs)
     }
     val isTvPlayer = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
+    val availableRoutes = remember(
+        state.session?.routes,
+        state.session?.routeName,
+        state.unavailableQualityKeys,
+        state.trackSupportedQualityKeys
+    ) {
+        val all = state.session?.routes.orEmpty()
+        val curRoute = state.session?.routeName.orEmpty()
+        val filtered = all.filter { r ->
+            val qk = extractRouteQualityKey(r.name)
+            if (qk == null) true
+            else if (r.name == curRoute) true
+            else if (qk in state.unavailableQualityKeys) false
+            else if (state.trackSupportedQualityKeys.isNotEmpty() && qk !in state.trackSupportedQualityKeys) false
+            else true
+        }
+        if (filtered.isNotEmpty()) filtered else all
+    }
     var showTvControls by remember { mutableStateOf(true) }
     var tvControlTick by remember { mutableStateOf(0) }
     val frPlayerStageRoot = remember { FocusRequester() }
@@ -1081,24 +1099,6 @@ fun MusicPlayerScreen(
             }
         }
 
-        val availableRoutes = remember(
-            state.session?.routes,
-            state.session?.routeName,
-            state.unavailableQualityKeys,
-            state.trackSupportedQualityKeys
-        ) {
-            val all = state.session?.routes.orEmpty()
-            val curRoute = state.session?.routeName.orEmpty()
-            val filtered = all.filter { r ->
-                val qk = extractRouteQualityKey(r.name)
-                if (qk == null) true
-                else if (r.name == curRoute) true
-                else if (qk in state.unavailableQualityKeys) false
-                else if (state.trackSupportedQualityKeys.isNotEmpty() && qk !in state.trackSupportedQualityKeys) false
-                else true
-            }
-            if (filtered.isNotEmpty()) filtered else all
-        }
         val hasQualityBtn = availableRoutes.size > 1
         val hasFavRow = currentSavedTrack != null && !(showFullLyrics && isLandscapePlayer)
         val frBack = remember { FocusRequester() }
