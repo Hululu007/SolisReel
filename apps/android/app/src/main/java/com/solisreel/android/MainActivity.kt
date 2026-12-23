@@ -5500,6 +5500,8 @@ fun Media3PlayerOverlay(
     var detectedDolbyVisionStream by remember(session.directUrl, session.currentIndex) { mutableStateOf(false) }
     val useMpv = playerEngine == "mpv"
     var mpvViewRef by remember { mutableStateOf<SolisMpvView?>(null) }
+    var activeWebviewLiveUrl by remember(session.directUrl, session.currentIndex, reloadNonce) { mutableStateOf<String?>(null) }
+    var liveWebViewRef by remember { mutableStateOf<android.webkit.WebView?>(null) }
     var mpvPendingUrl by remember { mutableStateOf("") }
     var mpvPendingUa by remember { mutableStateOf("") }
     var mpvPendingHeaders by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -5513,11 +5515,20 @@ fun Media3PlayerOverlay(
     var mpvSubTracks by remember(session.directUrl, session.currentIndex, reloadNonce, playerEngine) { mutableStateOf<List<MpvTrackInfo>>(emptyList()) }
     var selectedMpvSubId by remember(session.directUrl, session.currentIndex, reloadNonce, playerEngine) { mutableStateOf<Int?>(null) }
     var pendingRefreshResumeMs by remember { mutableStateOf<Long?>(null) }
-    fun engineIsPlaying(): Boolean = if (useMpv) (mpvViewRef?.isPlayingState ?: isPlaying) else exoPlayer.isPlaying
+    fun engineIsPlaying(): Boolean = when {
+        activeWebviewLiveUrl != null -> isPlaying
+        useMpv -> (mpvViewRef?.isPlayingState ?: isPlaying)
+        else -> exoPlayer.isPlaying
+    }
     fun engineCurrentPosMs(): Long = if (useMpv) (mpvViewRef?.currentPositionMs ?: currentPosMs) else exoPlayer.currentPosition.coerceAtLeast(0L)
     fun engineDurationMs(): Long = if (useMpv) (mpvViewRef?.durationMs ?: durationMs) else exoPlayer.duration.coerceAtLeast(0L)
     fun enginePlay() {
-        if (useMpv) {
+        if (activeWebviewLiveUrl != null) {
+            liveWebViewRef?.evaluateJavascript(
+                "try{window.__solisManualPaused=false;var v=document.querySelector('video.__solis_live_target')||document.querySelector('video');if(v){v.muted=false;v.play().catch(function(){});}}catch(_){}",
+                null
+            )
+        } else if (useMpv) {
             mpvViewRef?.play()
         } else {
             exoPlayer.play()
@@ -5525,7 +5536,12 @@ fun Media3PlayerOverlay(
         isPlaying = true
     }
     fun enginePause() {
-        if (useMpv) {
+        if (activeWebviewLiveUrl != null) {
+            liveWebViewRef?.evaluateJavascript(
+                "try{window.__solisManualPaused=true;var v=document.querySelector('video.__solis_live_target')||document.querySelector('video');if(v)v.pause();}catch(_){}",
+                null
+            )
+        } else if (useMpv) {
             mpvViewRef?.pause()
         } else {
             exoPlayer.pause()
@@ -5776,34 +5792,17 @@ fun Media3PlayerOverlay(
             if (strippedPageUrl.startsWith("http://", ignoreCase = true) ||
                 strippedPageUrl.startsWith("https://", ignoreCase = true)
             ) {
-                val sniffHeaders = headerMap.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
-                val sniffed = AndroidWebSniffer.sniff(context, strippedPageUrl, sniffHeaders, 15_000L)
-                if (sniffed != null && sniffed.url.isNotBlank()) {
-                    finalUrl = sniffed.url
-                    headerMap.clear()
-                    headerMap.putAll(sniffed.headers)
-                    if (headerMap.keys.none { it.equals("Referer", ignoreCase = true) }) {
-                        headerMap["Referer"] = strippedPageUrl
-                    }
-                    forcedMimeType = when {
-                        finalUrl.lowercase().contains(".m3u8") -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
-                        finalUrl.lowercase().contains(".mpd") -> androidx.media3.common.MimeTypes.APPLICATION_MPD
-                        else -> null
-                    }
-                } else if (session.isLive && liveNextIndexAfterProbe < liveCandidates.size) {
-                    val nextIdx = liveNextIndexAfterProbe
-                    liveAttemptIndex = nextIdx
-                    playErrorMsg = null
-                    isBuffering = true
-                    Toast.makeText(context, "当前网页直播嗅探超时，正在切换备用线路 (${nextIdx + 1}/${liveCandidates.size})", Toast.LENGTH_SHORT).show()
-                    return@LaunchedEffect
-                } else {
-                    playErrorMsg = "网页直播嗅探超时，未捕获到有效视频流，请点击重试或切换其他线路"
-                    resolving = false
-                    return@LaunchedEffect
-                }
+                // 同步桌面端正统方案：央视频/地方台官媒采用浏览器 JS/WASM 实时解密流，直接内嵌全屏 WebView 原汁原味播放
+                activeWebviewLiveUrl = strippedPageUrl
+                resolvedUrl = strippedPageUrl
+                isBuffering = false
+                isPlaying = true
+                playErrorMsg = null
+                resolving = false
+                return@LaunchedEffect
             }
         }
+        activeWebviewLiveUrl = null
         val needsSniff = obj.optBoolean("needs_sniff", false) || obj.optInt("parse", 0) == 1 || obj.optInt("jx", 0) == 1
         val lowerUrl = finalUrl.lowercase()
         val isDirectStream = lowerUrl.contains(".m3u8") || lowerUrl.contains(".mp4") || lowerUrl.contains(".mkv") || lowerUrl.contains(".flv") || lowerUrl.contains(".mpd") || lowerUrl.contains(".ts") || lowerUrl.contains("127.0.0.1")
@@ -6200,7 +6199,106 @@ fun Media3PlayerOverlay(
         ) {
             // 1. 底层全屏播放画布（始终 fillMaxSize，唤醒/隐藏按钮完全不影响画面尺寸）
             if (!resolving) {
-                if (useMpv) {
+                val webviewLiveUrl = activeWebviewLiveUrl
+                if (webviewLiveUrl != null) {
+                    val desktopChromeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                    val isolateVideoJs = """
+                        (function() {
+                          if (window.__solisLiveWebviewApplied) return;
+                          window.__solisLiveWebviewApplied = true;
+                          function maximizeVideo() {
+                            try {
+                              var videos = Array.prototype.slice.call(document.querySelectorAll('video'));
+                              var best = null;
+                              var bestScore = -1;
+                              for (var i = 0; i < videos.length; i++) {
+                                var v = videos[i];
+                                var r = v.getBoundingClientRect();
+                                var area = (r.width || 0) * (r.height || 0);
+                                var score = (v.readyState >= 1 ? 10000000 : 0) + (v.videoWidth > 0 ? 5000000 : 0) + area;
+                                if (score > bestScore) { bestScore = score; best = v; }
+                              }
+                              if (!best) return;
+                              best.removeAttribute('controls');
+                              best.controls = false;
+                              best.muted = false;
+                              if (best.paused && !window.__solisManualPaused) {
+                                var p = best.play();
+                                if (p && p.catch) p.catch(function(){ best.muted = true; best.play().catch(function(){}); });
+                              }
+                              if (!document.getElementById('__solis_live_fs_style')) {
+                                var st = document.createElement('style');
+                                st.id = '__solis_live_fs_style';
+                                st.textContent = 'html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;width:100vw!important;height:100vh!important;} body>*:not([data-solis-keep="1"]){display:none!important;visibility:hidden!important;} [data-solis-keep="1"]>*:not([data-solis-keep="1"]):not(.__solis_live_target){display:none!important;visibility:hidden!important;} [data-solis-keep="1"]{position:fixed!important;inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;transform:none!important;contain:none!important;clip-path:none!important;filter:none!important;backdrop-filter:none!important;will-change:auto!important;overflow:hidden!important;background:#000!important;} .__solis_live_target{position:fixed!important;inset:0!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;background:#000!important;z-index:2147483647!important;pointer-events:none!important;} video::-webkit-media-controls,video::-webkit-media-controls-enclosure{display:none!important;opacity:0!important;}';
+                                (document.head || document.documentElement).appendChild(st);
+                              }
+                              if (!best.classList.contains('__solis_live_target')) {
+                                best.classList.add('__solis_live_target');
+                              }
+                              var el = best.parentElement;
+                              while (el && el !== document.body && el !== document.documentElement) {
+                                if (el.getAttribute('data-solis-keep') !== '1') {
+                                  el.setAttribute('data-solis-keep', '1');
+                                }
+                                el = el.parentElement;
+                              }
+                            } catch (e) {}
+                          }
+                          setInterval(maximizeVideo, 600);
+                          maximizeVideo();
+                        })();
+                    """.trimIndent()
+                    AndroidView(
+                        factory = { ctx ->
+                            android.webkit.WebView(ctx).apply {
+                                setBackgroundColor(android.graphics.Color.BLACK)
+                                keepScreenOn = true
+                                android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.databaseEnabled = true
+                                settings.mediaPlaybackRequiresUserGesture = false
+                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
+                                settings.userAgentString = desktopChromeUa
+                                webViewClient = object : android.webkit.WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: android.webkit.WebView?,
+                                        request: android.webkit.WebResourceRequest?
+                                    ): Boolean {
+                                        val scheme = request?.url?.scheme?.lowercase() ?: return true
+                                        return scheme != "http" && scheme != "https"
+                                    }
+                                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        view?.evaluateJavascript(isolateVideoJs, null)
+                                    }
+                                }
+                                tag = webviewLiveUrl
+                                loadUrl(webviewLiveUrl)
+                                liveWebViewRef = this
+                            }
+                        },
+                        update = { view ->
+                            liveWebViewRef = view
+                            if (view.tag != webviewLiveUrl) {
+                                view.tag = webviewLiveUrl
+                                view.loadUrl(webviewLiveUrl)
+                            }
+                        },
+                        onRelease = { view ->
+                            runCatching {
+                                view.stopLoading()
+                                view.loadUrl("about:blank")
+                                view.removeAllViews()
+                                view.destroy()
+                            }
+                            if (liveWebViewRef === view) liveWebViewRef = null
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (useMpv) {
                     AndroidView(
                         factory = { ctx ->
                             SolisMpvView(ctx).apply {
@@ -8095,9 +8193,14 @@ private fun probeLiveCandidate(candidate: LivePlaybackCandidate): LiveProbeResul
                     lowerUrl.endsWith(".mpd") -> androidx.media3.common.MimeTypes.APPLICATION_MPD
                 else -> null
             }
+            val adjustedHeaders = if (trimmed.contains("ottiptv.cc", ignoreCase = true) && !finalUrl.contains("ottiptv.cc", ignoreCase = true)) {
+                candidate.headers.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+            } else {
+                candidate.headers
+            }
             LiveProbeResult(
                 ok = true,
-                candidate = candidate.copy(url = finalUrl, forcedMimeType = detectedMime),
+                candidate = candidate.copy(url = finalUrl, headers = adjustedHeaders, forcedMimeType = detectedMime),
                 httpCode = code
             )
         }
