@@ -1406,9 +1406,16 @@ return parse_subscription_bundle_with_base(&content, base.as_deref());
 }
 }
     }
-    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+    let normalized_url_owned: String;
+    let trimmed = if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("https://") {
+        normalized_url_owned = format!("https://{}", &trimmed[8..]);
+        normalized_url_owned.as_str()
+    } else if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://") {
+        normalized_url_owned = format!("http://{}", &trimmed[7..]);
+        normalized_url_owned.as_str()
+    } else {
         return Err(anyhow!("订阅地址必须以 http:// 或 https:// 开头"));
-    }
+    };
     let url_no_query = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
     let lower_path = url_no_query.to_ascii_lowercase();
     let is_js_md5 = lower_path.ends_with(".js.md5");

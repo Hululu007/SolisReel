@@ -5562,7 +5562,18 @@ fun Media3PlayerOverlay(
         if (useMpv) mpvViewRef?.setSpeed(sp) else exoPlayer.setPlaybackSpeed(sp)
     }
     fun engineSetVolumePercent(pct: Float) {
-        if (useMpv) mpvViewRef?.setVolumePercent(pct) else exoPlayer.volume = (pct / 100f).coerceIn(0f, 1f)
+        if (activeWebviewLiveUrl != null) {
+            val ratio = (pct / 100f).coerceIn(0f, 1f)
+            val muted = pct <= 0.5f
+            liveWebViewRef?.evaluateJavascript(
+                "try{var v=document.querySelector('video.__solis_live_target')||document.querySelector('video');if(v){v.muted=$muted;v.volume=$ratio;}}catch(_){}",
+                null
+            )
+        } else if (useMpv) {
+            mpvViewRef?.setVolumePercent(pct)
+        } else {
+            exoPlayer.volume = (pct / 100f).coerceIn(0f, 1f)
+        }
     }
     fun switchPlayerEngine(targetEngine: String) {
         if (targetEngine == playerEngine) return
@@ -5804,6 +5815,12 @@ fun Media3PlayerOverlay(
                 isPlaying = true
                 playErrorMsg = null
                 resolving = false
+                if (!manualOrientation) {
+                    isLandscape = true
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    isFullscreen = true
+                    applySystemBars(true)
+                }
                 return@LaunchedEffect
             }
         }
