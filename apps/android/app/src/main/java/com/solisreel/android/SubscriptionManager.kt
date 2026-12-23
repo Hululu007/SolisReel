@@ -709,7 +709,8 @@ fun SubscriptionManagerSection(
                                             }
                                         }
 
-                                        val isTvSubRow = remember(context) { TvMode.isTv(context) }
+                                        val subCtx = androidx.compose.ui.platform.LocalContext.current
+                                        val isTvSubRow = remember(subCtx) { TvMode.isTv(subCtx) }
                                         androidx.compose.foundation.layout.Box(
                                             modifier = if (isTvSubRow) {
                                                 Modifier
