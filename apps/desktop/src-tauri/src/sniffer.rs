@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::{oneshot, Mutex};
 
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
@@ -308,4 +308,81 @@ fn build_sniffer_script(session_id: &str, callback_base: &str) -> Result<String>
   setInterval(scanDom, 500);
 }})();"#
     ))
+}
+
+const LIVE_WEBVIEW_LABEL: &str = "live-webview-player";
+
+pub fn close_live_webview(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(LIVE_WEBVIEW_LABEL) {
+        let _ = win.close();
+    }
+}
+
+pub fn open_live_webview(app: &AppHandle, target_url: &str, title: &str) -> Result<()> {
+    close_live_webview(app);
+    let parsed = tauri::Url::parse(target_url)
+        .with_context(|| format!("invalid webview live url: {target_url}"))?;
+    let win_title = if title.trim().is_empty() {
+        "SolisReel 网页直播".to_string()
+    } else {
+        format!("{} · 网页直播", title.trim())
+    };
+    let fullscreen_video_script = r#"
+(function() {
+  if (window.__solisLiveWebviewApplied) return;
+  window.__solisLiveWebviewApplied = true;
+  function maximizeVideo() {
+    try {
+      var videos = Array.prototype.slice.call(document.querySelectorAll('video'));
+      var best = null;
+      var bestArea = 0;
+      for (var i = 0; i < videos.length; i++) {
+        var v = videos[i];
+        var r = v.getBoundingClientRect();
+        var area = (r.width || 0) * (r.height || 0);
+        if (v.readyState >= 1 || area > bestArea) {
+          if (area >= bestArea) { bestArea = area; best = v; }
+        }
+      }
+      if (!best) return;
+      best.muted = false;
+      best.volume = 1.0;
+      if (best.paused) {
+        var p = best.play();
+        if (p && p.catch) p.catch(function(){ best.muted = true; best.play().catch(function(){}); });
+      }
+      if (!document.getElementById('__solis_live_fs_style')) {
+        var st = document.createElement('style');
+        st.id = '__solis_live_fs_style';
+        st.textContent = 'html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;} .__solis_live_target{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:100vw!important;max-height:100vh!important;object-fit:contain!important;background:#000!important;z-index:2147483647!important;}';
+        (document.head || document.documentElement).appendChild(st);
+      }
+      if (!best.classList.contains('__solis_live_target')) {
+        best.classList.add('__solis_live_target');
+        best.setAttribute('controls', 'controls');
+      }
+      var el = best.parentElement;
+      while (el && el !== document.body && el !== document.documentElement) {
+        el.style.setProperty('overflow', 'visible', 'important');
+        el.style.setProperty('transform', 'none', 'important');
+        el.style.setProperty('filter', 'none', 'important');
+        el.style.setProperty('z-index', '2147483646', 'important');
+        el = el.parentElement;
+      }
+    } catch (e) {}
+  }
+  setInterval(maximizeVideo, 800);
+  window.addEventListener('DOMContentLoaded', maximizeVideo);
+  window.addEventListener('load', maximizeVideo);
+})();
+"#;
+    WebviewWindowBuilder::new(app, LIVE_WEBVIEW_LABEL, WebviewUrl::External(parsed))
+        .title(&win_title)
+        .inner_size(1280.0, 720.0)
+        .center()
+        .visible(true)
+        .initialization_script(fullscreen_video_script)
+        .build()
+        .map_err(|e| anyhow!("无法创建网页直播播放窗口: {e}"))?;
+    Ok(())
 }

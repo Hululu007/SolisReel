@@ -795,7 +795,9 @@ async fn player_play(
         }
     }
     let lower_resolved = req.url.to_ascii_lowercase();
-    // 适配 Newbox_webview.txt 等直播源中的 webview:// 与 video:// 网页直播协议：自动走隐藏 WebView2 嗅探真实 m3u8/flv 流
+    // 适配 Newbox_webview.txt 等直播源中的 webview:// 与 video:// 网页直播协议：
+    // 央视频/地方台官网采用浏览器 JS/WASM 实时解密流，直接抽 m3u8 喂 libmpv 会绿屏/灰屏；
+    // 改用独立全屏 WebView2 播放窗原汁原味解码播放，画面 100% 清晰无花屏。
     if lower_resolved.starts_with("webview://") || lower_resolved.starts_with("video://") {
         let stripped = req
             .url
@@ -809,59 +811,71 @@ async fn player_play(
         state.core.logs.push(
             "info",
             "player",
-            format!("sniffing webview/video live url: {stripped}"),
+            format!("opening webview live player for: {stripped}"),
         );
-        match state
-            .sniffer
-            .sniff_media_url(&app, &state.core.logs, &state.core.relay, &stripped, 16)
-            .await
-        {
-            Ok(sniffed) => {
-                req.url = sniffed.url;
-                for (k, v) in sniffed.headers {
-                    req.custom_headers.entry(k).or_insert(v);
-                }
-            }
-            Err(err) => {
-                return Err(format!("网页直播嗅探未捕获到流地址，请切换其他频道或稍后重试: {err}"));
+        state.mpv.stop();
+        let title = if !req.episode_name.trim().is_empty() {
+            req.episode_name.clone()
+        } else {
+            req.vod_name.clone()
+        };
+        sniffer::open_live_webview(&app, &stripped, &title).map_err(|e| e.to_string())?;
+        return Ok(PlayResponse {
+            relay_url: stripped.clone(),
+            start_pos_secs: 0.0,
+            effective_url: stripped,
+        });
+    }
+    sniffer::close_live_webview(&app);
+    let lower_resolved = req.url.to_ascii_lowercase();
+    // 适配 ottiptv.cc（斗鱼/虎牙/YY 中转）：
+    // 自动读取 Windows 注册表系统代理（如 v2rayn 127.0.0.1:10808）+ okHttp/Mod-1.5.0.0 预解析 302 拿到国内直连 .flv 流再交给 libmpv
+    if lower_resolved.contains("ottiptv.cc") {
+        let sys_proxy = detect_windows_system_proxy();
+        let mut builder = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(8));
+        if let Some(ref p) = sys_proxy {
+            if let Ok(proxy_obj) = reqwest::Proxy::all(p) {
+                builder = builder.proxy(proxy_obj);
             }
         }
-    }
-    let lower_resolved = req.url.to_ascii_lowercase();
-    // 适配 ottiptv.cc（斗鱼/虎牙/YY 中转）：直接在 Rust 端以 okHttp/Mod-1.5.0.0 预解析 302 Location 拿到真实 .flv/.m3u8 直链，
-    // 避免 libmpv 被代理/Cloudflare TLS 拦截或前端默认 UA 覆盖导致黑屏
-    if lower_resolved.contains("ottiptv.cc") {
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(8))
-            .build();
-        if let Ok(http) = client {
-            if let Ok(resp) = http
+        if let Ok(http) = builder.build() {
+            match http
                 .get(&req.url)
                 .header("User-Agent", "okHttp/Mod-1.5.0.0")
                 .send()
                 .await
             {
-                let status = resp.status();
-                if status.is_redirection() {
-                    if let Some(loc) = resp
-                        .headers()
-                        .get(reqwest::header::LOCATION)
-                        .and_then(|v| v.to_str().ok())
-                        .map(str::trim)
-                        .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
-                    {
-                        state.core.logs.push(
-                            "info",
-                            "player",
-                            format!("resolved ottiptv 302 -> {loc}"),
-                        );
-                        req.url = loc.to_string();
-                        req.custom_headers
-                            .retain(|k, _| !k.eq_ignore_ascii_case("user-agent"));
+                Ok(resp) => {
+                    let status = resp.status();
+                    if status.is_redirection() {
+                        if let Some(loc) = resp
+                            .headers()
+                            .get(reqwest::header::LOCATION)
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::trim)
+                            .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+                        {
+                            state.core.logs.push(
+                                "info",
+                                "player",
+                                format!("resolved ottiptv 302 (proxy={:?}) -> {loc}", sys_proxy),
+                            );
+                            req.url = loc.to_string();
+                            req.custom_headers
+                                .retain(|k, _| !k.eq_ignore_ascii_case("user-agent"));
+                        }
+                    } else if status.as_u16() == 404 {
+                        return Err("该直播间当前未开播或已下播，请切换其他直播间".to_string());
                     }
-                } else if status.as_u16() == 404 {
-                    return Err("该直播间当前未开播或已下播，请切换其他直播间".to_string());
+                }
+                Err(err) => {
+                    state.core.logs.push(
+                        "warn",
+                        "player",
+                        format!("ottiptv 302 resolve failed (proxy={:?}): {err}", sys_proxy),
+                    );
                 }
             }
         }
@@ -1093,8 +1107,78 @@ if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custo
     })
 }
 
+fn detect_windows_system_proxy() -> Option<String> {
+    for key in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        if let Ok(v) = std::env::var(key) {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let enable_out = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                "/v",
+                "ProxyEnable",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        let enable_txt = String::from_utf8_lossy(&enable_out.stdout);
+        if !enable_txt.contains("0x1") {
+            return None;
+        }
+        let srv_out = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                "/v",
+                "ProxyServer",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        let srv_txt = String::from_utf8_lossy(&srv_out.stdout);
+        for line in srv_txt.lines() {
+            if let Some(pos) = line.find("REG_SZ") {
+                let raw = line[pos + 6..].trim();
+                if raw.is_empty() {
+                    continue;
+                }
+                let picked = if raw.contains('=') {
+                    raw.split(';')
+                        .find_map(|part| {
+                            let (k, v) = part.split_once('=')?;
+                            if k.trim().eq_ignore_ascii_case("https") || k.trim().eq_ignore_ascii_case("http") {
+                                Some(v.trim())
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or(raw)
+                } else {
+                    raw
+                };
+                if picked.contains("://") {
+                    return Some(picked.to_string());
+                } else {
+                    return Some(format!("http://{picked}"));
+                }
+            }
+        }
+    }
+    None
+}
+
 #[tauri::command]
 async fn player_stop(window: tauri::WebviewWindow, state: State<'_, AppState>) -> Result<(), String> {
+    sniffer::close_live_webview(window.app_handle());
     flush_active_history(&state).await;
     *state.active_session.write().await = None;
     state.mpv.stop();
