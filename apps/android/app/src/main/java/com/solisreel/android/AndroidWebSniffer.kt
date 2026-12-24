@@ -24,20 +24,41 @@ data class SniffedMedia(
 
 object AndroidWebSniffer {
 
-    private val MEDIA_URL_REGEX = Regex(
-        """(?i)(\.(m3u8|mp4|flv|mkv|webm|mpd)(\b|\?|#|$)|/(hls|m3u8|liveplay|livestream)\b|[?&](type=m3u8|mime=video|format=m3u8|format=flv)|video/mp4|application/vnd\.apple\.mpegurl|application/x-mpegurl)"""
+    private val MEDIA_PATH_REGEX = Regex(
+        """(?i)(\.(m3u8|mp4|flv|mkv|webm|mpd)(\b|$)|/(hls|m3u8|liveplay|livestream)\b)"""
     )
 
-    private val IGNORED_URL_REGEX = Regex(
-        """(?i)(\.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|json|html|shtml)(\b|\?|#|$)|hm\.baidu\.com|doubleclick|google-analytics|favicon)"""
+    private val MEDIA_QUERY_REGEX = Regex(
+        """(?i)((^|&)(type=m3u8|mime=video|format=m3u8|format=flv)(&|$)|video/mp4|application/vnd\.apple\.mpegurl|application/x-mpegurl)"""
+    )
+
+    private val IGNORED_PATH_REGEX = Regex(
+        """(?i)\.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|json|html?|shtml|php|aspx?|jsp)(\b|$)"""
+    )
+
+    private val IGNORED_HOST_OR_URL_REGEX = Regex(
+        """(?i)(hm\.baidu\.com|doubleclick|google-analytics|favicon)"""
+    )
+
+    private val PARSER_WRAPPER_QUERY_REGEX = Regex(
+        """(?i)(^|&)(url|v|play|src)=https?(%3a|:)"""
     )
 
     private val WV_UA_TOKEN_REGEX = Regex("""\s*;\s*wv\b""")
 
     private fun isMediaUrl(url: String): Boolean {
         if (url.isBlank()) return false
-        if (IGNORED_URL_REGEX.containsMatchIn(url)) return false
-        return MEDIA_URL_REGEX.containsMatchIn(url)
+        if (IGNORED_HOST_OR_URL_REGEX.containsMatchIn(url)) return false
+        val uri = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        val path = uri.path.orEmpty()
+        val query = uri.encodedQuery.orEmpty()
+        // 拒绝 .php/.html 等网页路径以及 ?url=http... 类解析包装页（避免把解析页 HTML 误判为媒体流）
+        if (IGNORED_PATH_REGEX.containsMatchIn(path)) return false
+        if (query.isNotEmpty() && PARSER_WRAPPER_QUERY_REGEX.containsMatchIn(query)) return false
+        if (MEDIA_PATH_REGEX.containsMatchIn(path)) return true
+        return query.isNotEmpty() && MEDIA_QUERY_REGEX.containsMatchIn(query)
     }
 
     @SuppressLint("SetJavaScriptEnabled")

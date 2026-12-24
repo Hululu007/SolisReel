@@ -48,6 +48,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Switch
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -3390,8 +3392,8 @@ fun LiveScreen(
     var globalLiveUa by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var selectedChannelGroup by remember { mutableStateOf<String?>(null) }
-    var liveSourcesExpanded by remember { mutableStateOf(false) }
-    var liveGroupsExpanded by remember { mutableStateOf(false) }
+    var showLiveSourceMenu by remember { mutableStateOf(false) }
+    var showLiveGroupMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         loading = true
@@ -3427,14 +3429,14 @@ fun LiveScreen(
         nameSeen[src.name] = seq
         src to (if ((nameCounts[src.name] ?: 0) > 1) "${src.name} ($seq)" else src.name)
     }
-    val visibleSources = if (liveSourcesExpanded || sourceItems.size <= 3) sourceItems else sourceItems.take(3)
-    val sourceRows = visibleSources.chunked(3)
+    val currentSourceLabel = sourceItems.firstOrNull { it.first.key == selectedLiveKey }?.second ?: "选择直播源"
 
     val groups = channels.map { it.group.ifBlank { "默认分组" } }.distinct()
+    val groupCounts = channels.groupingBy { it.group.ifBlank { "默认分组" } }.eachCount()
     val filteredChannels = if (selectedChannelGroup == null) channels else channels.filter { it.group.ifBlank { "默认分组" } == selectedChannelGroup }
-    val groupItems: List<Pair<String?, String>> = listOf(null to "全部 (${channels.size})") + groups.map { it to it }
-    val visibleGroups = if (liveGroupsExpanded || groupItems.size <= 3) groupItems else groupItems.take(3)
-    val groupRows = visibleGroups.chunked(3)
+    val groupItems: List<Pair<String?, String>> =
+        listOf(null to "全部频道 (${channels.size})") + groups.map { g -> g to "$g (${groupCounts[g] ?: 0})" }
+    val currentGroupLabel = selectedChannelGroup?.let { g -> "$g (${groupCounts[g] ?: 0})" } ?: "全部频道 (${channels.size})"
 
     LazyColumn(
         state = listState,
@@ -3447,52 +3449,179 @@ fun LiveScreen(
         }
 
         if (liveSources.isNotEmpty()) {
-            items(sourceRows.size, key = { idx -> "src_row_$idx" }) { rowIdx ->
-                val rowItems = sourceRows[rowIdx]
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rowItems.forEach { (src, displayName) ->
-                        FilterChip(
-                            modifier = Modifier.weight(1f).tvFocusHighlight(),
+            item(key = "live_pill_pickers") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // 左侧：直播源胶囊下拉弹窗
+                    Box(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            onClick = { showLiveSourceMenu = true },
                             shape = RoundedCornerShape(999.dp),
-                            selected = src.key == selectedLiveKey,
-                            onClick = {
-                                selectedLiveKey = src.key
-                                selectedChannelGroup = null
-                                liveGroupsExpanded = false
-                                scope.launch {
-                                    loading = true
-                                    try {
-                                        val chRes = SolisNative.call(
-                                            "live_fetch_channels",
-                                            JSONObject().apply {
-                                                put("key", src.key)
-                                                put("url", src.url)
-                                                put("live_id", src.key)
-                                            }
-                                        )
-                                        channels = parseLiveChannels(chRes)
-                                    } catch (e: Throwable) {
-                                        Toast.makeText(context, "加载频道失败: ${e.message}", Toast.LENGTH_SHORT).show()
-                                    } finally {
-                                        loading = false
-                                    }
-                                }
-                            },
-                            label = { Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        )
-                    }
-                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-            if (sourceItems.size > 3) {
-                item(key = "src_expand_toggle") {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        TextButton(
-                            onClick = { liveSourcesExpanded = !liveSourcesExpanded },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.align(Alignment.CenterEnd).tvFocusHighlight()
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .tvFocusHighlight()
                         ) {
-                            Text(if (liveSourcesExpanded) "收起 ▲" else "展开 (+${sourceItems.size - 3}) ▼")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = currentSourceLabel,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = "切换直播源",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showLiveSourceMenu,
+                            onDismissRequest = { showLiveSourceMenu = false },
+                            modifier = Modifier
+                                .heightIn(max = 360.dp)
+                                .background(MaterialTheme.colorScheme.surface)
+                        ) {
+                            sourceItems.forEach { (src, displayName) ->
+                                val isCur = src.key == selectedLiveKey
+                                DropdownMenuItem(
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                                    text = {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (isCur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                            border = if (isCur) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = displayName,
+                                                color = if (isCur) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showLiveSourceMenu = false
+                                        if (src.key != selectedLiveKey) {
+                                            selectedLiveKey = src.key
+                                            selectedChannelGroup = null
+                                            scope.launch {
+                                                loading = true
+                                                try {
+                                                    val chRes = SolisNative.call(
+                                                        "live_fetch_channels",
+                                                        JSONObject().apply {
+                                                            put("key", src.key)
+                                                            put("url", src.url)
+                                                            put("live_id", src.key)
+                                                        }
+                                                    )
+                                                    channels = parseLiveChannels(chRes)
+                                                } catch (e: Throwable) {
+                                                    Toast.makeText(context, "加载频道失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                                                } finally {
+                                                    loading = false
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // 右侧：分组/线路胶囊下拉弹窗
+                    Box(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            onClick = { if (channels.isNotEmpty()) showLiveGroupMenu = true },
+                            enabled = channels.isNotEmpty(),
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .tvFocusHighlight()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = currentGroupLabel,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = "切换频道分组",
+                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = showLiveGroupMenu,
+                            onDismissRequest = { showLiveGroupMenu = false },
+                            modifier = Modifier
+                                .heightIn(max = 360.dp)
+                                .background(MaterialTheme.colorScheme.surface)
+                        ) {
+                            groupItems.forEach { (grpKey, grpLabel) ->
+                                val isCurGrp = selectedChannelGroup == grpKey
+                                DropdownMenuItem(
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                                    text = {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (isCurGrp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                            border = if (isCurGrp) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = grpLabel,
+                                                color = if (isCurGrp) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (isCurGrp) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showLiveGroupMenu = false
+                                        selectedChannelGroup = grpKey
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -3518,35 +3647,6 @@ fun LiveScreen(
                 }
             }
         } else {
-            items(groupRows.size, key = { idx -> "grp_row_$idx" }) { rowIdx ->
-                val rowItems = groupRows[rowIdx]
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rowItems.forEach { (grpKey, grpLabel) ->
-                        FilterChip(
-                            modifier = Modifier.weight(1f).tvFocusHighlight(),
-                            shape = RoundedCornerShape(999.dp),
-                            selected = selectedChannelGroup == grpKey,
-                            onClick = { selectedChannelGroup = grpKey },
-                            label = { Text(grpLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        )
-                    }
-                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-            if (groupItems.size > 3) {
-                item(key = "grp_expand_toggle") {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        TextButton(
-                            onClick = { liveGroupsExpanded = !liveGroupsExpanded },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.align(Alignment.CenterEnd).tvFocusHighlight()
-                        ) {
-                            Text(if (liveGroupsExpanded) "收起 ▲" else "展开 (+${groupItems.size - 3}) ▼")
-                        }
-                    }
-                }
-            }
-
             items(filteredChannels) { channel ->
                 Card(
                     modifier = Modifier
