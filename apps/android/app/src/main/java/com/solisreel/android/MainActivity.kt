@@ -553,16 +553,25 @@ val defaultCols = if (TvMode.isCarFlavor) 5 else 3
                         runCatching { if (!com.chaquo.python.Python.isStarted()) com.chaquo.python.Python.start(com.chaquo.python.android.AndroidPlatform(applicationContext)) }
                         SolisNative.call("register_bridge", JSONObject().apply { put("runtime", "python"); put("url", bridgeUrl) })
                         SolisNative.call("register_bridge", JSONObject().apply { put("runtime", "js"); put("url", bridgeUrl) })
+                        SolisNative.beginCatPawBridgeInit()
                         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            var registered = false
                             runCatching {
-                                val catpawUrl = com.solisreel.android.spider.AndroidCatPawBridge(applicationContext).start()
+                                val catpawBridge = com.solisreel.android.spider.AndroidCatPawBridge(applicationContext)
+                                var catpawUrl = catpawBridge.start()
+                                if (catpawUrl.isNullOrBlank()) {
+                                    kotlinx.coroutines.delay(400L)
+                                    catpawUrl = catpawBridge.start()
+                                }
                                 if (!catpawUrl.isNullOrBlank()) {
                                     SolisNative.call("register_bridge", JSONObject().apply {
                                         put("runtime", "catpaw")
                                         put("url", catpawUrl)
                                     })
+                                    registered = true
                                 }
                             }
+                            SolisNative.finishCatPawBridgeInit(registered)
                         }
                     val settingsObj = runCatching {
                         SolisNative.call("get_settings") as? JSONObject

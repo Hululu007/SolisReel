@@ -1,12 +1,33 @@
 package com.solisreel.android.core
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 object SolisNative {
     init {
         System.loadLibrary("solis_android_jni")
+    }
+
+    @Volatile
+    private var catPawBridgeReady: CompletableDeferred<Boolean> = CompletableDeferred()
+
+    @Volatile
+    private var catPawBridgeRegistered: Boolean = false
+
+    fun beginCatPawBridgeInit() {
+        if (!catPawBridgeRegistered && catPawBridgeReady.isCompleted) {
+            catPawBridgeReady = CompletableDeferred()
+        }
+    }
+
+    fun finishCatPawBridgeInit(registered: Boolean) {
+        if (registered) {
+            catPawBridgeRegistered = true
+        }
+        catPawBridgeReady.complete(registered)
     }
 
     external fun nativeInit(storePath: String): String
@@ -26,8 +47,21 @@ object SolisNative {
 
     suspend fun call(method: String, payload: JSONObject = JSONObject()): Any? =
         withContext(Dispatchers.IO) {
-            val raw = nativeCall(method, payload.toString())
-            val json = JSONObject(raw)
+            val payloadStr = payload.toString()
+            var raw = nativeCall(method, payloadStr)
+            var json = JSONObject(raw)
+            if (!json.optBoolean("ok", false)) {
+                val firstError = json.optString("error", "Native call failed: $method")
+                if (method != "register_bridge" &&
+                    firstError.contains("no bridge registered for runtime kind 'catpaw'", ignoreCase = true)
+                ) {
+                    val ready = withTimeoutOrNull(12_000L) { catPawBridgeReady.await() } == true
+                    if (ready) {
+                        raw = nativeCall(method, payloadStr)
+                        json = JSONObject(raw)
+                    }
+                }
+            }
             if (!json.optBoolean("ok", false)) {
                 val error = json.optString("error", "Native call failed: $method")
                 throw IllegalStateException(error)

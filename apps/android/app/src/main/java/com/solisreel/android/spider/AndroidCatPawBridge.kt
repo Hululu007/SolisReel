@@ -11,12 +11,13 @@ class AndroidCatPawBridge(private val context: Context) {
     companion object {
         @Volatile
         var activeBaseUrl: String? = null
+        private val startLock = Any()
     }
-    
-    fun start(): String? {
-        return try {
+
+    fun start(): String? = synchronized(startLock) {
+        try {
             activeBaseUrl?.let { existing ->
-                if (probeHealth("$existing/health")) return existing
+                if (probeHealth("$existing/health")) return@synchronized existing
             }
             val baseDir = File(context.filesDir, "catpaw")
             val dataDir = File(baseDir, "data")
@@ -35,16 +36,16 @@ class AndroidCatPawBridge(private val context: Context) {
                 port,
                 dataDir.absolutePath
             )
-            if (!started) return null
+            if (!started) return@synchronized null
 
             val baseUrl = "http://127.0.0.1:$port"
             val healthUrl = "$baseUrl/health"
-            repeat(50) {
+            repeat(100) {
                 if (probeHealth(healthUrl)) {
                     activeBaseUrl = baseUrl
-                    return baseUrl
+                    return@synchronized baseUrl
                 }
-                Thread.sleep(200)
+                Thread.sleep(100)
             }
             null
         } catch (_: Throwable) {
