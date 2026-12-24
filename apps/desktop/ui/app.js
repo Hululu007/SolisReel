@@ -543,7 +543,7 @@ function stopDesktopMusicCompletely() {
     if (typeof exitPlayerVisualMode === 'function') exitPlayerVisualMode();
   } catch (_) {}
   try {
-    if (typeof invoke === 'function') invoke('mpv_stop').catch(() => {});
+    if (typeof invoke === 'function') invoke('player_stop').catch(() => {});
   } catch (_) {}
   try {
     document.querySelectorAll('audio').forEach((el) => { el.pause(); el.src = ''; });
@@ -555,15 +555,19 @@ function switchView(viewName, opts = {}) {
   const fromBack = Boolean(opts && opts.fromBack);
   const resetHistory = Boolean(opts && opts.resetHistory);
   const leavingToVideoCenter = viewName !== 'music' && viewName !== 'player';
-  if (leavingToVideoCenter && state.bgMusicActive) {
+  if (leavingToVideoCenter && (state.bgMusicActive || (state.playerContext && state.playerContext.isAudio))) {
     stopDesktopMusicCompletely();
   }
   if (viewName !== 'player' && state.currentView === 'player') {
-    if (state.bgMusicActive && viewName === 'music') {
+    if ((state.bgMusicActive || (state.playerContext && state.playerContext.isAudio)) && viewName === 'music') {
+      state.bgMusicActive = true;
       if (typeof minimizeMusicPlayerVisuals === 'function') minimizeMusicPlayerVisuals();
+      if (typeof showMusicMiniBar === 'function') showMusicMiniBar();
     } else {
       exitPlayerVisualMode();
     }
+  } else if (viewName === 'music' && state.bgMusicActive && state.playerContext && state.playerContext.isAudio) {
+    if (typeof showMusicMiniBar === 'function') showMusicMiniBar();
   }
   const actualView = viewName === 'history' ? 'library' : viewName;
   const prevSnap = getCurrentNavSnapshot();

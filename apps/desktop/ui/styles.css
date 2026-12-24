@@ -4451,12 +4451,12 @@ html[data-motion="off"] .btn-gold::after { display: none; }
 }
 
 .music-row-fav-btn {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.72);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 18%, transparent);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
   font-size: 15px;
   cursor: pointer;
   display: inline-flex;
@@ -4467,8 +4467,8 @@ html[data-motion="off"] .btn-gold::after { display: none; }
 }
 .music-row-fav-btn:hover {
   background: rgba(236, 72, 153, 0.18);
-  color: #f472b6;
-  border-color: rgba(244, 114, 182, 0.45);
+  color: #ec4899;
+  border-color: rgba(236, 72, 153, 0.5);
 }
 .music-row-fav-btn.active {
   color: #f43f5e;
@@ -6357,14 +6357,14 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
 
 /* 音乐下载按钮样式（播放器 + 歌曲列表） */
 .music-row-dl-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.78);
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 18%, transparent);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -6373,9 +6373,9 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   transition: all 0.15s ease;
 }
 .music-row-dl-btn:hover {
-  background: rgba(56, 189, 248, 0.22);
-  border-color: rgba(56, 189, 248, 0.55);
-  color: #38bdf8;
+  background: #0ea5e9;
+  border-color: transparent;
+  color: #fff;
 }
 .music-row-dl-btn.downloading,
 #btn-music-download.downloading {

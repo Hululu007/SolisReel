@@ -103,6 +103,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -3158,8 +3164,6 @@ fun MusicHubScreen(
         val frHubBoardActive = remember { FocusRequester() }
         val frHubQuickFirst = remember { FocusRequester() }
         val frHubPlayAll = remember { FocusRequester() }
-        val frHubQualityFirst = remember { FocusRequester() }
-        val frHubPagerTop = remember { FocusRequester() }
         val frHubSongFirst = remember { FocusRequester() }
         val frHubMiniBar = remember { FocusRequester() }
         val frHubBottomNav = remember { FocusRequester() }
@@ -4439,18 +4443,19 @@ fun MusicHubScreen(
                     }
                 }
             } else {
-                // 顶部双胶囊对齐行：左侧「音源 ▼」选择独立音乐源，右侧「线路 ▼」选择平台线路（酷狗/酷我/QQ/网易/咪咕...）
+                // 顶部三胶囊并排行：左侧「音源 ▼」与「线路 ▼」等宽等高，右侧紧邻紧凑搜索框
                 val currentSourceName = musicSources.firstOrNull { it.id == selectedSourceId }?.name ?: "选择音源"
                 val lineOptions = categories.filter { it.first != "singers:hot" }
                 val currentLineName = lineOptions.firstOrNull { it.first == selectedLineId }?.second
                     ?: categories.firstOrNull { it.first == selectedLineId }?.second
                     ?: "选择线路"
+                val isTvDevice = com.solisreel.android.tv.TvMode.isTv(context)
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = if (isCompactLandscape) 6.dp else 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(bottom = if (isCompactLandscape) 6.dp else 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
@@ -4460,14 +4465,16 @@ fun MusicHubScreen(
                             border = BorderStroke(1.dp, mt.accent.copy(alpha = 0.30f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(38.dp)
+                                .height(36.dp)
                                 .then(
                                     if (isTvHubGlobal) {
                                         Modifier
                                             .focusRequester(frHubSource)
                                             .onPreviewKeyEvent { ev ->
                                                 if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
-                                                    runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
+                                                    if (!runCatching { frHubQuickFirst.requestFocus(); true }.getOrDefault(false)) {
+                                                        runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
+                                                    } else true
                                                 } else false
                                             }
                                     } else Modifier
@@ -4477,14 +4484,14 @@ fun MusicHubScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = currentSourceName,
                                     color = mt.accent,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -4494,7 +4501,7 @@ fun MusicHubScreen(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = "切换音源",
                                     tint = mt.accent,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -4542,21 +4549,14 @@ fun MusicHubScreen(
                             border = BorderStroke(1.dp, mt.accent.copy(alpha = 0.30f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(38.dp)
+                                .height(36.dp)
                                 .then(
                                     if (isTvHubGlobal) {
                                         Modifier
                                             .focusRequester(frHubLine)
                                             .onPreviewKeyEvent { ev ->
                                                 if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
-                                                    if (!runCatching { frHubQuickFirst.requestFocus(); true }.getOrDefault(false)) {
-                                                        scope.launch {
-                                                            rightListState.scrollToItem(0)
-                                                            kotlinx.coroutines.delay(50L)
-                                                            runCatching { frHubQuickFirst.requestFocus() }
-                                                        }
-                                                    }
-                                                    true
+                                                    runCatching { frHubQuickFirst.requestFocus(); true }.getOrDefault(false)
                                                 } else false
                                             }
                                     } else Modifier
@@ -4566,14 +4566,14 @@ fun MusicHubScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = currentLineName,
                                     color = mt.textPrimary,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -4583,7 +4583,7 @@ fun MusicHubScreen(
                                     imageVector = Icons.Rounded.KeyboardArrowDown,
                                     contentDescription = "切换线路",
                                     tint = mt.accent.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -4624,9 +4624,236 @@ fun MusicHubScreen(
                             }
                         }
                     }
+
+                    // 紧凑胶囊搜索框（TV 端隐藏，避免遥控器焦点掉进输入框卡死）
+                    if (!isTvDevice) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = mt.surfaceSubtle,
+                            border = BorderStroke(1.dp, mt.borderSubtle),
+                            modifier = Modifier
+                                .weight(1.35f)
+                                .height(36.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(start = 10.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.weight(1f),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "搜索歌名、歌手...",
+                                            color = mt.textMuted,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = searchQuery,
+                                        onValueChange = { searchQuery = it },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            color = mt.textPrimary,
+                                            fontSize = 11.5.sp
+                                        ),
+                                        cursorBrush = SolidColor(mt.accent),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(
+                                            onSearch = {
+                                                activeArtist = ""
+                                                doSearch()
+                                            }
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = mt.accent,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .musicTvFocusable(cornerRadius = 999.dp) {
+                                            activeArtist = ""
+                                            doSearch()
+                                        }
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = "搜索",
+                                            tint = mt.onAccent,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
-                // 下方双栏：左列竖排自动加载当前线路分类/榜单（如 TOP500），右列快捷胶囊 + 搜索框 + 内容列表
+                // 快捷标签胶囊行：位于音源胶囊正下方、侧边栏上方，靠左横向滚动显示
+                val quickTags = listOf("随机听歌", "每日推荐", "猜你喜欢", "新歌推荐", "歌手")
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (isCompactLandscape) 6.dp else 8.dp)
+                ) {
+                    itemsIndexed(quickTags) { qIdx, tag ->
+                        val active = activeQuickTag == tag
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) mt.accent else mt.surfaceSubtle,
+                            modifier = Modifier
+                                .then(if (isTvHubGlobal && qIdx == 0) Modifier.focusRequester(frHubQuickFirst) else Modifier)
+                                .then(
+                                    if (isTvHubGlobal) {
+                                        Modifier.onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown) {
+                                                when (ev.key) {
+                                                    Key.DirectionUp -> {
+                                                        runCatching { frHubSource.requestFocus(); true }.getOrDefault(false)
+                                                    }
+                                                    Key.DirectionDown -> {
+                                                        if (qIdx == 0) {
+                                                            runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
+                                                        } else if (!isRightSearchList && inlineBoardRoutes.isNotEmpty()) {
+                                                            runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
+                                                        } else {
+                                                            runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
+                                                        }
+                                                    }
+                                                    else -> false
+                                                }
+                                            } else false
+                                        }
+                                    } else Modifier
+                                )
+                                .musicTvFocusable(cornerRadius = 999.dp) {
+                                    activeQuickTag = tag
+                                    when (tag) {
+                                        "随机听歌" -> {
+                                            selectedCategoryId = ""
+                                            isRightSearchList = false
+                                            val virtualCard = MusicTrackCard(
+                                                id = "quick:random:${System.currentTimeMillis()}",
+                                                title = "随机听歌 · 随心漫游",
+                                                pic = lineBoards.randomOrNull()?.pic.orEmpty(),
+                                                remarks = "跨榜随机混排",
+                                                sourceId = selectedSourceId
+                                            )
+                                            selectedBoardCard = virtualCard
+                                            scope.launch {
+                                                inlineBoardLoading = true
+                                                inlineBoardRoutes = emptyList()
+                                                inlineBoardRouteIdx = 0
+                                                statusMsg = null
+                                                val sampleBoards = lineBoards.shuffled().take(3)
+                                                val mixed = ArrayList<VodEpisode>()
+                                                val seenUrls = HashSet<String>()
+                                                for (b in sampleBoards) {
+                                                    val det = fetchTrackDetailRoutes(b)
+                                                    val eps = det?.second?.firstOrNull()?.episodes.orEmpty()
+                                                    for (ep in eps.shuffled().take(15)) {
+                                                        if (seenUrls.add(ep.url)) mixed.add(ep)
+                                                    }
+                                                }
+                                                mixed.shuffle()
+                                                inlineBoardLoading = false
+                                                if (mixed.isNotEmpty()) {
+                                                    inlineBoardRoutes = listOf(VodRoute("随机混排", mixed.take(36)))
+                                                } else {
+                                                    val kw = artistPresets.random()
+                                                    searchQuery = kw
+                                                    doSearch(kw)
+                                                }
+                                            }
+                                        }
+                                        "每日推荐" -> {
+                                            selectedCategoryId = ""
+                                            isRightSearchList = false
+                                            val daySeed = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
+                                            val virtualCard = MusicTrackCard(
+                                                id = "quick:daily:$daySeed",
+                                                title = "每日推荐 · 今日精选",
+                                                pic = lineBoards.getOrNull(daySeed % lineBoards.size.coerceAtLeast(1))?.pic.orEmpty(),
+                                                remarks = "每日更新 · 跨榜精选",
+                                                sourceId = selectedSourceId
+                                            )
+                                            selectedBoardCard = virtualCard
+                                            scope.launch {
+                                                inlineBoardLoading = true
+                                                inlineBoardRoutes = emptyList()
+                                                inlineBoardRouteIdx = 0
+                                                statusMsg = null
+                                                val rnd = java.util.Random(daySeed.toLong() * 31L + selectedLineId.hashCode())
+                                                val pickBoards = if (lineBoards.size <= 3) lineBoards else lineBoards.shuffled(rnd).take(3)
+                                                val mixed = ArrayList<VodEpisode>()
+                                                val seenUrls = HashSet<String>()
+                                                for (b in pickBoards) {
+                                                    val det = fetchTrackDetailRoutes(b)
+                                                    val eps = det?.second?.firstOrNull()?.episodes.orEmpty()
+                                                    for (ep in eps.take(12)) {
+                                                        if (seenUrls.add(ep.url)) mixed.add(ep)
+                                                    }
+                                                }
+                                                mixed.shuffle(rnd)
+                                                inlineBoardLoading = false
+                                                if (mixed.isNotEmpty()) {
+                                                    inlineBoardRoutes = listOf(VodRoute("今日推荐", mixed.take(30)))
+                                                } else {
+                                                    doSearch("精选热歌")
+                                                }
+                                            }
+                                        }
+                                        "猜你喜欢" -> {
+                                            val favSeed = libState.favorites.shuffled().firstOrNull()?.let { f ->
+                                                f.artist.takeIf { it.isNotBlank() } ?: f.name.substringBefore("-").substringBefore("(").trim().takeIf { it.isNotBlank() }
+                                            }
+                                            val kw = favSeed ?: listOf("经典华语", "抒情流行", "治愈轻音乐", "粤语金曲", "华语民谣").random()
+                                            searchQuery = kw
+                                            doSearch(kw)
+                                        }
+                                        "新歌推荐" -> {
+                                            val kw = listOf("2026新歌", "最新单曲", "新歌首发").random()
+                                            searchQuery = kw
+                                            doSearch(kw)
+                                        }
+                                        "歌手" -> {
+                                            val hasHotSingers = categories.any { it.first == "singers:hot" }
+                                            if (hasHotSingers) {
+                                                isRightSearchList = true
+                                                selectedCategoryId = "singers:hot"
+                                                loadCategory("singers:hot", 1, false)
+                                            } else {
+                                                doSearch("周杰伦")
+                                            }
+                                        }
+                                    }
+                                }
+                        ) {
+                            Text(
+                                text = tag,
+                                color = if (active) mt.onAccent else mt.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+
+                // 下方双栏：左列竖排自动加载当前线路分类/榜单（如 TOP500），右列紧凑榜单头卡 + 歌曲列表 + 底部分页
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -4681,11 +4908,11 @@ fun MusicHubScreen(
                                             if (isTvHubGlobal) {
                                                 Modifier.onPreviewKeyEvent { ev ->
                                                     if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight) {
-                                                        if (!runCatching { frHubQuickFirst.requestFocus(); true }.getOrDefault(false)) {
+                                                        if (!runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)) {
                                                             scope.launch {
                                                                 rightListState.scrollToItem(0)
                                                                 kotlinx.coroutines.delay(50L)
-                                                                if (!runCatching { frHubQuickFirst.requestFocus(); true }.getOrDefault(false)) {
+                                                                if (!runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)) {
                                                                     runCatching { frHubSongFirst.requestFocus() }
                                                                 }
                                                             }
@@ -4738,7 +4965,7 @@ fun MusicHubScreen(
                     )
                     Spacer(Modifier.width(8.dp))
 
-                    // 右列：统一可滚动列表（快捷胶囊 + 搜索框 + 榜单头卡 + 歌曲列表全部随页面滚动，横屏/宽窄屏永不遮挡）
+                    // 右列：统一可滚动列表（紧凑榜单头卡 + 歌曲列表 + 底部分页）
                     val rightBottomPad = if (isCompactLandscape) 68.dp else 148.dp
                     LazyColumn(
                         state = rightListState,
@@ -4748,206 +4975,6 @@ fun MusicHubScreen(
                         verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 6.dp else 8.dp),
                         contentPadding = PaddingValues(bottom = rightBottomPad)
                     ) {
-                        item(key = "right_quick_and_search") {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                        val quickTags = listOf("随机听歌", "每日推荐", "猜你喜欢", "新歌推荐", "歌手")
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp)
-                        ) {
-                            itemsIndexed(quickTags) { qIdx, tag ->
-                                val active = activeQuickTag == tag
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = if (active) mt.accent else mt.surfaceSubtle,
-                                    modifier = Modifier
-                                        .then(if (isTvHubGlobal && qIdx == 0) Modifier.focusRequester(frHubQuickFirst) else Modifier)
-                                        .then(
-                                            if (isTvHubGlobal) {
-                                                Modifier.onPreviewKeyEvent { ev ->
-                                                    if (ev.type == KeyEventType.KeyDown) {
-                                                        when (ev.key) {
-                                                            Key.DirectionLeft -> {
-                                                                if (qIdx == 0) {
-                                                                    runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
-                                                                } else false
-                                                            }
-                                                            Key.DirectionUp -> {
-                                                                runCatching { frHubLine.requestFocus(); true }.getOrDefault(false)
-                                                            }
-                                                            Key.DirectionDown -> {
-                                                                if (!isRightSearchList && inlineBoardRoutes.isNotEmpty()) {
-                                                                    runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
-                                                                } else false
-                                                            }
-                                                            else -> false
-                                                        }
-                                                    } else false
-                                                }
-                                            } else Modifier
-                                        )
-                                        .musicTvFocusable(cornerRadius = 999.dp) {
-                                        activeQuickTag = tag
-                                        when (tag) {
-                                            "随机听歌" -> {
-                                                selectedCategoryId = ""
-                                                isRightSearchList = false
-                                                val virtualCard = MusicTrackCard(
-                                                    id = "quick:random:${System.currentTimeMillis()}",
-                                                    title = "随机听歌 · 随心漫游",
-                                                    pic = lineBoards.randomOrNull()?.pic.orEmpty(),
-                                                    remarks = "跨榜随机混排",
-                                                    sourceId = selectedSourceId
-                                                )
-                                                selectedBoardCard = virtualCard
-                                                scope.launch {
-                                                    inlineBoardLoading = true
-                                                    inlineBoardRoutes = emptyList()
-                                                    inlineBoardRouteIdx = 0
-                                                    statusMsg = null
-                                                    val sampleBoards = lineBoards.shuffled().take(3)
-                                                    val mixed = ArrayList<VodEpisode>()
-                                                    val seenUrls = HashSet<String>()
-                                                    for (b in sampleBoards) {
-                                                        val det = fetchTrackDetailRoutes(b)
-                                                        val eps = det?.second?.firstOrNull()?.episodes.orEmpty()
-                                                        for (ep in eps.shuffled().take(15)) {
-                                                            if (seenUrls.add(ep.url)) mixed.add(ep)
-                                                        }
-                                                    }
-                                                    mixed.shuffle()
-                                                    inlineBoardLoading = false
-                                                    if (mixed.isNotEmpty()) {
-                                                        inlineBoardRoutes = listOf(VodRoute("随机混排", mixed.take(36)))
-                                                    } else {
-                                                        val kw = artistPresets.random()
-                                                        searchQuery = kw
-                                                        doSearch(kw)
-                                                    }
-                                                }
-                                            }
-                                            "每日推荐" -> {
-                                                selectedCategoryId = ""
-                                                isRightSearchList = false
-                                                val daySeed = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
-                                                val virtualCard = MusicTrackCard(
-                                                    id = "quick:daily:$daySeed",
-                                                    title = "每日推荐 · 今日精选",
-                                                    pic = lineBoards.getOrNull(daySeed % lineBoards.size.coerceAtLeast(1))?.pic.orEmpty(),
-                                                    remarks = "每日更新 · 跨榜精选",
-                                                    sourceId = selectedSourceId
-                                                )
-                                                selectedBoardCard = virtualCard
-                                                scope.launch {
-                                                    inlineBoardLoading = true
-                                                    inlineBoardRoutes = emptyList()
-                                                    inlineBoardRouteIdx = 0
-                                                    statusMsg = null
-                                                    val rnd = java.util.Random(daySeed.toLong() * 31L + selectedLineId.hashCode())
-                                                    val pickBoards = if (lineBoards.size <= 3) lineBoards else lineBoards.shuffled(rnd).take(3)
-                                                    val mixed = ArrayList<VodEpisode>()
-                                                    val seenUrls = HashSet<String>()
-                                                    for (b in pickBoards) {
-                                                        val det = fetchTrackDetailRoutes(b)
-                                                        val eps = det?.second?.firstOrNull()?.episodes.orEmpty()
-                                                        for (ep in eps.take(12)) {
-                                                            if (seenUrls.add(ep.url)) mixed.add(ep)
-                                                        }
-                                                    }
-                                                    mixed.shuffle(rnd)
-                                                    inlineBoardLoading = false
-                                                    if (mixed.isNotEmpty()) {
-                                                        inlineBoardRoutes = listOf(VodRoute("今日推荐", mixed.take(30)))
-                                                    } else {
-                                                        doSearch("精选热歌")
-                                                    }
-                                                }
-                                            }
-                                            "猜你喜欢" -> {
-                                                val favSeed = libState.favorites.shuffled().firstOrNull()?.let { f ->
-                                                    f.artist.takeIf { it.isNotBlank() } ?: f.name.substringBefore("-").substringBefore("(").trim().takeIf { it.isNotBlank() }
-                                                }
-                                                val kw = favSeed ?: listOf("经典华语", "抒情流行", "治愈轻音乐", "粤语金曲", "华语民谣").random()
-                                                searchQuery = kw
-                                                doSearch(kw)
-                                            }
-                                            "新歌推荐" -> {
-                                                val kw = listOf("2026新歌", "最新单曲", "新歌首发").random()
-                                                searchQuery = kw
-                                                doSearch(kw)
-                                            }
-                                            "歌手" -> {
-                                                val hasHotSingers = categories.any { it.first == "singers:hot" }
-                                                if (hasHotSingers) {
-                                                    isRightSearchList = true
-                                                    selectedCategoryId = "singers:hot"
-                                                    loadCategory("singers:hot", 1, false)
-                                                } else {
-                                                    doSearch("周杰伦")
-                                                }
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Text(
-                                        text = tag,
-                                        color = if (active) mt.onAccent else mt.textPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                // Search bar（TV 端隐藏 OutlinedTextField，避免遥控器焦点掉进输入框卡死）
-                if (!com.solisreel.android.tv.TvMode.isTv(context)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("搜索歌名、歌手...", color = mt.textMuted, fontSize = 13.sp) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = mt.textPrimary,
-                            unfocusedTextColor = mt.textPrimary,
-                            focusedBorderColor = mt.accent,
-                            unfocusedBorderColor = mt.borderSubtle
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = mt.accent,
-                        modifier = Modifier
-                            .height(52.dp)
-                            .musicTvFocusable {
-                                activeArtist = ""
-                                doSearch()
-                            }
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        ) {
-                            Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = mt.onAccent)
-                        }
-                    }
-                }
-                }
-
-                            }
-                        }
-
                         if (loading || (!isRightSearchList && inlineBoardLoading)) {
                             item(key = "right_loading") {
                                 Box(
@@ -5001,7 +5028,7 @@ fun MusicHubScreen(
 
                                 item(key = "right_board_header_${boardCard.id}") {
                                     Surface(
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         color = mt.surfaceSubtle,
                                         border = BorderStroke(1.dp, Color(0x33F3B848)),
                                         modifier = Modifier.fillMaxWidth()
@@ -5009,14 +5036,14 @@ fun MusicHubScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             val bCover = inlineBoardPoster.ifBlank { boardCard.pic }
                                             Surface(
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = RoundedCornerShape(7.dp),
                                                 color = Color(0x24F3B848),
-                                                modifier = Modifier.size(40.dp)
+                                                modifier = Modifier.size(30.dp)
                                             ) {
                                                 if (bCover.isNotBlank()) {
                                                     AsyncImage(
@@ -5027,20 +5054,20 @@ fun MusicHubScreen(
                                                     )
                                                 } else {
                                                     Box(contentAlignment = Alignment.Center) {
-                                                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = mt.accent, modifier = Modifier.size(20.dp))
+                                                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = mt.accent, modifier = Modifier.size(16.dp))
                                                     }
                                                 }
                                             }
                                             Column(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .padding(horizontal = 10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                    .padding(horizontal = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(1.dp)
                                             ) {
                                                 Text(
                                                     text = boardCard.title,
                                                     color = mt.textPrimary,
-                                                    fontSize = 14.sp,
+                                                    fontSize = 13.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -5051,7 +5078,7 @@ fun MusicHubScreen(
                                                 Text(
                                                     text = "共 $inlineTotal 首$pageDesc${if (boardCard.remarks.isNotBlank()) " · ${boardCard.remarks}" else ""}",
                                                     color = mt.textSecondary,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 10.sp,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -5073,13 +5100,7 @@ fun MusicHubScreen(
                                                                             runCatching { frHubQuickFirst.requestFocus(); true }.getOrDefault(false)
                                                                         }
                                                                         Key.DirectionDown -> {
-                                                                            if (inlineBoardRoutes.size > 1) {
-                                                                                runCatching { frHubQualityFirst.requestFocus(); true }.getOrDefault(false)
-                                                                            } else if (hasInlinePager) {
-                                                                                runCatching { frHubPagerTop.requestFocus(); true }.getOrDefault(false)
-                                                                            } else {
-                                                                                runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
-                                                                            }
+                                                                            runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
                                                                         }
                                                                         else -> false
                                                                     }
@@ -5092,89 +5113,12 @@ fun MusicHubScreen(
                                                 Text(
                                                     text = "播放全部",
                                                     color = mt.onAccent,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 10.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                                 )
                                             }
                                         }
-                                    }
-                                }
-                                if (inlineBoardRoutes.size > 1) {
-                                    item(key = "right_board_routes_${boardCard.id}") {
-                                        LazyRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            itemsIndexed(inlineBoardRoutes) { idx, r ->
-                                                val rActive = idx == inlineBoardRouteIdx
-                                                Surface(
-                                                    shape = RoundedCornerShape(999.dp),
-                                                    color = if (rActive) mt.accent else mt.surfaceSubtle,
-                                                    modifier = Modifier
-                                                        .then(if (isTvHubGlobal && idx == 0) Modifier.focusRequester(frHubQualityFirst) else Modifier)
-                                                        .then(
-                                                            if (isTvHubGlobal) {
-                                                                Modifier.onPreviewKeyEvent { ev ->
-                                                                    if (ev.type == KeyEventType.KeyDown) {
-                                                                        when (ev.key) {
-                                                                            Key.DirectionLeft -> {
-                                                                                if (idx == 0) {
-                                                                                    runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false)
-                                                                                } else false
-                                                                            }
-                                                                            Key.DirectionUp -> {
-                                                                                runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
-                                                                            }
-                                                                            Key.DirectionDown -> {
-                                                                                if (hasInlinePager) {
-                                                                                    runCatching { frHubPagerTop.requestFocus(); true }.getOrDefault(false)
-                                                                                } else {
-                                                                                    runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false)
-                                                                                }
-                                                                            }
-                                                                            else -> false
-                                                                        }
-                                                                    } else false
-                                                                }
-                                                            } else Modifier
-                                                        )
-                                                        .musicTvFocusable(cornerRadius = 999.dp) {
-                                                            inlineBoardRouteIdx = idx
-                                                            inlineBoardPage = 0
-                                                        }
-                                                ) {
-                                                    Text(
-                                                        text = "${r.name} (${r.episodes.size})",
-                                                        color = if (rActive) mt.onAccent else mt.textPrimary,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = if (rActive) FontWeight.SemiBold else FontWeight.Normal,
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                if (hasInlinePager) {
-                                    item(key = "right_board_pager_top_${boardCard.id}_${safeInlinePage}") {
-                                        MusicTrackPagerBar(
-                                            totalCount = inlineTotal,
-                                            currentPage = safeInlinePage,
-                                            mt = mt,
-                                            isTv = isTvHubGlobal,
-                                            firstFocusRequester = frHubPagerTop,
-                                            onLeftEdge = { runCatching { frHubBoardActive.requestFocus(); true }.getOrDefault(false) },
-                                            onUp = {
-                                                if (inlineBoardRoutes.size > 1) {
-                                                    runCatching { frHubQualityFirst.requestFocus(); true }.getOrDefault(false)
-                                                } else {
-                                                    runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
-                                                }
-                                            },
-                                            onDown = { runCatching { frHubSongFirst.requestFocus(); true }.getOrDefault(false) },
-                                            onSelectPage = { p -> switchInlinePage(p, true) }
-                                        )
                                     }
                                 }
                                 itemsIndexed(
@@ -5196,13 +5140,7 @@ fun MusicHubScreen(
                                                             when (ev.key) {
                                                                 Key.DirectionUp -> {
                                                                     if (localIdx == 0) {
-                                                                        if (hasInlinePager) {
-                                                                            runCatching { frHubPagerTop.requestFocus(); true }.getOrDefault(false)
-                                                                        } else if (inlineBoardRoutes.size > 1) {
-                                                                            runCatching { frHubQualityFirst.requestFocus(); true }.getOrDefault(false)
-                                                                        } else {
-                                                                            runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
-                                                                        }
+                                                                        runCatching { frHubPlayAll.requestFocus(); true }.getOrDefault(false)
                                                                     } else false
                                                                 }
                                                                 Key.DirectionDown -> {

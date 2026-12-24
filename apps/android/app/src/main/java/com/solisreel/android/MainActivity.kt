@@ -413,8 +413,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestAllFilesAccessIfNeeded(force: Boolean = false) {
         if (hasAllFilesAccess()) return
-        // TV 版首次启动不自动跳转系统“所有文件访问权限”设置页（部分电视/精简盒子无此页或遥控器难以操作），仅手动触发(force=true)时申请
-        if (!force && TvMode.isTv(this)) return
+        // 首次启动不自动弹窗或跳转系统“所有文件访问权限”设置页，仅在用户手动触发(force=true)时申请
+        if (!force) return
         val prefs = getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE)
         if (!force && prefs.getBoolean("asked_all_files_v1", false)) return
         prefs.edit().putBoolean("asked_all_files_v1", true).apply()
@@ -509,7 +509,6 @@ class MainActivity : AppCompatActivity() {
         applyTvImmersiveFullscreen()
         installSolisCoilImageLoader(this)
         AndroidSpiderBridge.updateCurrentActivity(this)
-        requestAllFilesAccessIfNeeded(force = false)
         val defaultCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
