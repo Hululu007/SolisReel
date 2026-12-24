@@ -6945,7 +6945,7 @@ fun Media3PlayerOverlay(
                             }
                         )
                     }
-                    .pointerInput(isLocked, gesturesEnabled, session.isLive, session.currentIndex, session.episodes.size, videoBoxSize, playerEngine) {
+                    .pointerInput(isLocked, gesturesEnabled, session.isLive, videoBoxSize, playerEngine) {
                         if (!isLocked && gesturesEnabled && !session.isLive) {
                             var startPosMs = 0L
                             var dragAccumX = 0f
@@ -6978,36 +6978,6 @@ fun Media3PlayerOverlay(
                                 },
                                 onDragCancel = {
                                     seekTargetMs = null
-                                    gestureHint = null
-                                }
-                            )
-                        } else if (!isLocked && gesturesEnabled && session.isLive && session.episodes.size > 1) {
-                            var liveDragX = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = { liveDragX = 0f },
-                                onHorizontalDrag = { _, dragAmount ->
-                                    liveDragX += dragAmount
-                                    if (liveDragX < -100f) {
-                                        gestureHint = "松手切换下一频道"
-                                    } else if (liveDragX > 100f) {
-                                        gestureHint = "松手切换上一频道"
-                                    } else {
-                                        gestureHint = null
-                                    }
-                                },
-                                onDragEnd = {
-                                    if (liveDragX < -100f) {
-                                        val nextIdx = (session.currentIndex + 1) % session.episodes.size
-                                        onSwitchEpisode(nextIdx)
-                                    } else if (liveDragX > 100f) {
-                                        val prevIdx = (session.currentIndex - 1 + session.episodes.size) % session.episodes.size
-                                        onSwitchEpisode(prevIdx)
-                                    }
-                                    liveDragX = 0f
-                                    gestureHint = null
-                                },
-                                onDragCancel = {
-                                    liveDragX = 0f
                                     gestureHint = null
                                 }
                             )
@@ -7610,15 +7580,6 @@ if (showDownloaderPickerDialog) {
                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                        verticalAlignment = Alignment.CenterVertically
                    ) {
-                       if (session.isLive) {
-                           BottomBarIcon(Icons.Filled.FormatListBulleted, "频道", active = showEpisodePicker) {
-                               if (session.episodes.isNotEmpty() || session.routes.isNotEmpty()) {
-                                   showEpisodePicker = true
-                               } else {
-                                   Toast.makeText(context, "暂无更多频道", Toast.LENGTH_SHORT).show()
-                               }
-                           }
-                       }
                        BottomBarIcon(Icons.Filled.Refresh, "刷新", modifier = if (tvPlayerMode) Modifier.focusRequester(bottomFirstFocusRequester) else Modifier) { val cur = engineCurrentPosMs().coerceAtLeast(currentPosMs); if (cur > 0L) { pendingRefreshResumeMs = cur; if (!incognitoPlay && !session.isLive && session.vodId.isNotBlank() && durationMs > 0L) { val epName = session.episodes.getOrNull(session.currentIndex)?.name.orEmpty(); val epKey = PlayerPrefs.buildEpisodeProgressKey(session.sourceKey, session.vodId, session.title, epName, session.currentIndex); PlayerPrefs.updateWatchProgress(context, session.sourceKey, session.vodId, cur, durationMs); PlayerPrefs.saveEpisodeProgress(context, epKey, cur, durationMs) } }; resolving = true; if (useMpv) mpvViewRef?.stop() else { exoPlayer.stop(); exoPlayer.clearMediaItems() }; reloadNonce += 1; Toast.makeText(context, "正在刷新播放流...", Toast.LENGTH_SHORT).show() }
                        BottomBarIcon(Icons.Filled.Memory, if (useMpv) "MPV" else "Exo", active = useMpv) { switchPlayerEngine(if (useMpv) "exo" else "mpv") }
                        if (useMpv) {
