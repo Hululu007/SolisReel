@@ -2028,6 +2028,9 @@ function _applyHomeHeroSlide(idx) {
   host.querySelectorAll('.hero-carousel-dot').forEach((dot, i) => {
     dot.classList.toggle('active', i === nextIdx);
   });
+  host.querySelectorAll('.hero-rail-item').forEach((row, i) => {
+    row.classList.toggle('active', i === nextIdx);
+  });
 }
 
 function startHomeHeroCarouselTimer() {
@@ -2040,26 +2043,42 @@ function startHomeHeroCarouselTimer() {
   }, 4500);
 }
 
+function _openHomeHeroItem(item) {
+  if (!item) return;
+  const vid = String(item.vod_id || '').trim();
+  const vname = String(item.vod_name || '').trim();
+  if (!vid || /^msearch:/i.test(vid) || vid === 'no_data') {
+    if (vname) {
+      const input = $('home-search-input');
+      if (input) input.value = vname;
+      showToast(`豆瓣推荐项，正在全网聚合搜索《${vname}》...`, 2200);
+      runGlobalSearch(vname);
+    }
+    return;
+  }
+  openVodDetail(item.source_id, item.vod_id, item);
+}
+
 function renderHomeHeroCarousel(items) {
   const host = $('home-hero-carousel');
   if (!host) return;
   stopHomeHeroCarouselTimer();
   const inFolder = Array.isArray(state.folderStack) && state.folderStack.length > 0;
-  const heroItems = inFolder
+  const isRecommendTab = !state.homeCategoryId;
+  const validItems = (inFolder || !isRecommendTab)
     ? []
-    : (Array.isArray(items) ? items : [])
-        .filter((it) => {
-          if (!it || !it.vod_name || it.vod_tag === 'folder' || it.action) return false;
-          const vid = String(it.vod_id || '').trim();
-          if (!vid || vid === 'no_data' || /^msearch:/i.test(vid)) return false;
-          return Boolean(String(it.vod_pic || '').trim());
-        })
-        .slice(0, 5);
+    : (Array.isArray(items) ? items : []).filter((it) => {
+        if (!it || !it.vod_name || it.vod_tag === 'folder' || it.action) return false;
+        return Boolean(String(it.vod_pic || '').trim());
+      });
+  const heroItems = validItems.slice(0, 5);
+  const trendingItems = validItems.length > 1 ? validItems.slice(1, 13) : [];
 
   _homeHeroCarousel.items = heroItems;
+  _homeHeroCarousel.trending = trendingItems;
   _homeHeroCarousel.index = 0;
 
-  if (heroItems.length === 0) {
+  if (heroItems.length < 2) {
     host.classList.add('hidden');
     host.innerHTML = '';
     return;
@@ -2071,6 +2090,12 @@ function renderHomeHeroCarousel(items) {
     const title = escapeHtml(it.vod_name || '');
     const remarks = escapeHtml(it.vod_remarks || '');
     const srcName = escapeHtml(it.source_name || '精选推荐');
+    const vid = String(it.vod_id || '').trim();
+    const isDoubanSearch = /^msearch:/i.test(vid) || vid === 'no_data' || !vid;
+    const subtitle = isDoubanSearch
+      ? '豆瓣口碑热荐 · 点击立即全网聚合搜索播放源'
+      : '影院热门精选 · 点击进入详情页即刻选集播放';
+    const ctaLabel = isDoubanSearch ? '▶ 全网搜看' : '▶ 马上看';
     return `
       <div class="hero-carousel-slide" data-hero-idx="${idx}">
         <div class="hero-carousel-bg" style="background-image:url('${escapeHtml(pic)}')"></div>
@@ -2083,12 +2108,28 @@ function renderHomeHeroCarousel(items) {
               ${remarks ? `<span class="hero-carousel-remark">${remarks}</span>` : ''}
             </div>
             <div class="hero-carousel-title">${title}</div>
+            <div class="hero-carousel-subtitle">${subtitle}</div>
             <div class="hero-carousel-actions">
-              <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">▶ 马上看</button>
+              <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">${ctaLabel}</button>
             </div>
           </div>
         </div>
       </div>
+    `;
+  }).join('');
+
+  const railHtml = heroItems.map((it, idx) => {
+    const pic = proxyPosterUrl(it.vod_pic || '');
+    const title = escapeHtml(it.vod_name || '');
+    const remarks = escapeHtml(it.vod_remarks || it.source_name || '精选推荐');
+    return `
+      <button type="button" class="hero-rail-item${idx === 0 ? ' active' : ''}" data-hero-rail="${idx}">
+        <img class="hero-rail-thumb" src="${escapeHtml(pic)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+        <div class="hero-rail-info">
+          <div class="hero-rail-title">${title}</div>
+          <div class="hero-rail-sub">${remarks}</div>
+        </div>
+      </button>
     `;
   }).join('');
 
@@ -2099,12 +2140,49 @@ function renderHomeHeroCarousel(items) {
     ? `<button type="button" class="hero-carousel-nav prev" data-hero-nav="-1" aria-label="上一张">‹</button><button type="button" class="hero-carousel-nav next" data-hero-nav="1" aria-label="下一张">›</button>`
     : '';
 
+  const trendingHtml = trendingItems.length >= 3
+    ? `
+      <div class="home-section-header">
+        <span class="home-section-bar"></span>
+        <span class="home-section-title">热播推荐</span>
+      </div>
+      <div class="home-trending-row">
+        ${trendingItems.map((it, idx) => {
+          const pic = proxyPosterUrl(it.vod_pic || '');
+          const title = escapeHtml(it.vod_name || '');
+          const remarks = escapeHtml(it.vod_remarks || '');
+          return `
+            <div class="home-trending-card" data-trending-idx="${idx}">
+              <div class="home-trending-poster-wrap">
+                <img class="home-trending-poster" src="${escapeHtml(pic)}" alt="${title}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+                ${remarks ? `<span class="home-trending-badge">${remarks}</span>` : ''}
+              </div>
+              <div class="home-trending-title">${title}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `
+    : '';
+
+  const guessHeaderHtml = `
+    <div class="home-section-header home-section-header-grid">
+      <span class="home-section-bar"></span>
+      <span class="home-section-title">猜你想看</span>
+    </div>
+  `;
+
   host.innerHTML = `
-    <div class="hero-carousel-viewport">
-      <div class="hero-carousel-track">${slidesHtml}</div>
-      ${navHtml}
+    <div class="hero-carousel-shell">
+      <div class="hero-carousel-viewport">
+        <div class="hero-carousel-track">${slidesHtml}</div>
+        ${navHtml}
+      </div>
+      <div class="hero-carousel-rail">${railHtml}</div>
     </div>
     ${dotsHtml}
+    ${trendingHtml}
+    ${guessHeaderHtml}
   `;
 
   if (!host.dataset.heroBound) {
@@ -2117,9 +2195,25 @@ function renderHomeHeroCarousel(items) {
       _homeHeroCarousel.paused = false;
       startHomeHeroCarouselTimer();
     });
+    host.addEventListener('mouseover', (ev) => {
+      const railBtn = ev.target && ev.target.closest ? ev.target.closest('[data-hero-rail]') : null;
+      if (railBtn) {
+        const idx = Number(railBtn.dataset.heroRail || 0);
+        if (idx !== _homeHeroCarousel.index) {
+          _applyHomeHeroSlide(idx);
+        }
+      }
+    });
     host.addEventListener('click', (ev) => {
       const target = ev.target;
       if (!target || !target.closest) return;
+      const trendingCard = target.closest('[data-trending-idx]');
+      if (trendingCard) {
+        const tIdx = Number(trendingCard.dataset.trendingIdx || -1);
+        const tItem = (_homeHeroCarousel.trending || [])[tIdx];
+        _openHomeHeroItem(tItem);
+        return;
+      }
       const navBtn = target.closest('[data-hero-nav]');
       if (navBtn) {
         ev.stopPropagation();
@@ -2134,13 +2228,20 @@ function renderHomeHeroCarousel(items) {
         startHomeHeroCarouselTimer();
         return;
       }
-      const slideEl = target.closest('[data-hero-idx], [data-hero-play]');
-      if (slideEl) {
-        const idx = Number(slideEl.dataset.heroPlay ?? slideEl.dataset.heroIdx ?? -1);
-        const item = _homeHeroCarousel.items[idx];
-        if (item) {
-          openVodDetail(item.source_id, item.vod_id, item);
+      const railBtn = target.closest('[data-hero-rail]');
+      if (railBtn) {
+        ev.stopPropagation();
+        const idx = Number(railBtn.dataset.heroRail || 0);
+        if (idx !== _homeHeroCarousel.index) {
+          _applyHomeHeroSlide(idx);
+          startHomeHeroCarouselTimer();
+          return;
         }
+      }
+      const slideEl = target.closest('[data-hero-idx], [data-hero-play], [data-hero-rail]');
+      if (slideEl) {
+        const idx = Number(slideEl.dataset.heroPlay ?? slideEl.dataset.heroIdx ?? slideEl.dataset.heroRail ?? -1);
+        _openHomeHeroItem(_homeHeroCarousel.items[idx]);
       }
     });
     document.addEventListener('visibilitychange', () => {

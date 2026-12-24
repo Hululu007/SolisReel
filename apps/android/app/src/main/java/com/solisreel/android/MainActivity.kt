@@ -5943,20 +5943,20 @@ fun Media3PlayerOverlay(
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 isBuffering = false; val pos = exoPlayer.currentPosition.coerceAtLeast(currentPosMs); val isNetIo = error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE; if (isNetIo && pos > 2000L && autoRecoverCount < 3) { autoRecoverCount += 1; val targetPos = when (autoRecoverCount) { 1 -> if (lastRecoverPosMs >= 0L && kotlin.math.abs(pos - lastRecoverPosMs) < 3000L) pos + 2500L else pos; 2 -> pos + 2500L; else -> pos + 5000L }; val dur = exoPlayer.duration; val safeTarget = if (dur > 0L) targetPos.coerceAtMost((dur - 1000L).coerceAtLeast(0L)) else targetPos; lastRecoverPosMs = pos; lastRecoverResetPosMs = safeTarget; exoPlayer.seekTo(safeTarget); exoPlayer.prepare(); exoPlayer.play(); Toast.makeText(context, "网络波动，自动续接播放 (${autoRecoverCount}/3)", Toast.LENGTH_SHORT).show(); return }; var cause: Throwable? = error.cause; var httpCode: Int? = null; while (cause != null) { if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) { httpCode = cause.responseCode; break }; cause = cause.cause }
-                if (session.isLive && !useMpv && !autoFallbackUsedForEp && preferredEngineMode == "auto") {
-                    autoFallbackUsedForEp = true
-                    playErrorMsg = null
-                    isBuffering = true
-                    Toast.makeText(context, "Exo 内核不兼容该直播流，自动切换 MPV 内核播放", Toast.LENGTH_SHORT).show()
-                    switchPlayerEngine("mpv")
-                    return
-                }
                 if (session.isLive && liveNextIndexAfterProbe < liveCandidates.size) {
                     val nextIdx = liveNextIndexAfterProbe
                     liveAttemptIndex = nextIdx
                     playErrorMsg = null
                     isBuffering = true
                     Toast.makeText(context, "当前直播线路不可用，正在切换备用线路 (${nextIdx + 1}/${liveCandidates.size})", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                if (session.isLive && !useMpv && !autoFallbackUsedForEp && preferredEngineMode == "auto") {
+                    autoFallbackUsedForEp = true
+                    playErrorMsg = null
+                    isBuffering = true
+                    Toast.makeText(context, "Exo 内核不兼容该直播流，自动切换 MPV 内核播放", Toast.LENGTH_SHORT).show()
+                    switchPlayerEngine("mpv")
                     return
                 }
                 val httpSuffix = if (httpCode != null) " [HTTP $httpCode]" else ""
@@ -5975,16 +5975,8 @@ fun Media3PlayerOverlay(
         var forcedMimeType: String? = null
         var probedWebPageLive = false
         var finalUrl = if (session.isLive) {
-            val singleCandidateDirect = liveCandidates.size == 1 && liveAttemptIndex == 0 &&
-                !liveCandidates[0].url.startsWith("webview://", ignoreCase = true) &&
-                !liveCandidates[0].url.startsWith("video://", ignoreCase = true) &&
-                !liveCandidates[0].url.contains("ottiptv.cc", ignoreCase = true)
-            val probed = if (singleCandidateDirect) {
-                Triple(0, liveCandidates[0], true)
-            } else {
-                withContext(Dispatchers.IO) {
-                    probeFirstWorkingLiveCandidate(liveCandidates, liveAttemptIndex)
-                }
+            val probed = withContext(Dispatchers.IO) {
+                probeFirstWorkingLiveCandidate(liveCandidates, liveAttemptIndex)
             }
             if (probed != null) {
                 val (matchedIdx, candidate, foundWorking) = probed
@@ -6153,20 +6145,11 @@ fun Media3PlayerOverlay(
             trimmedUrl.startsWith("rtmp://", ignoreCase = true) ||
             trimmedUrl.startsWith("mms://", ignoreCase = true) ||
             trimmedUrl.startsWith("mmsh://", ignoreCase = true)
-        val lowerTrimmedLive = trimmedUrl.lowercase()
+        // 所有 HTTP/HTTPS 直播源（含 udpxy/rtp/flv/m3u8/ts）均优先由 ExoPlayer 硬件流畅播放；
+        // 仅 rtmp/mms/mmsh 等 ExoPlayer 原生不支持的私有协议才直走 MPV；其余仅在 ExoPlayer 报错时再自动回退 MPV
         val requiresMpvProtocol = trimmedUrl.startsWith("rtmp://", ignoreCase = true) ||
             trimmedUrl.startsWith("mms://", ignoreCase = true) ||
-            trimmedUrl.startsWith("mmsh://", ignoreCase = true) ||
-            (session.isLive && preferredEngineMode == "auto" && (
-                trimmedUrl.startsWith("rtsp://", ignoreCase = true) ||
-                lowerTrimmedLive.substringBefore('?').endsWith(".flv") ||
-                lowerTrimmedLive.contains("/rtp/") ||
-                lowerTrimmedLive.contains("/udp/") ||
-                lowerTrimmedLive.contains("/udpxy/") ||
-                lowerTrimmedLive.contains("flv.huya.com") ||
-                lowerTrimmedLive.contains("douyucdn") ||
-                lowerTrimmedLive.contains("flv-web.yy.com")
-            ))
+            trimmedUrl.startsWith("mmsh://", ignoreCase = true)
         if (hasValidScheme && requiresMpvProtocol && !useMpv) {
             autoFallbackUsedForEp = true
             switchPlayerEngine("mpv")
@@ -6205,7 +6188,12 @@ fun Media3PlayerOverlay(
             val isTvPlayer = TvMode.isTv(context)
             val preferDv = isLikelyDolbyVision || detectedDolbyVisionStream
             val preferSwForLiveOnTv = isTvPlayer && session.isLive
-            mpvDecodeMode = if (preferSwForLiveOnTv || (preferDv && !isTvPlayer)) "sw" else "hw"
+            mpvDecodeMode = when {
+                preferSwForLiveOnTv -> "sw"
+                preferDv && isTvPlayer -> "hw_copy"
+                preferDv -> "sw"
+                else -> "hw"
+            }
             mpvLoadNonce += 1
             mpvViewRef?.loadMediaIfChanged(mpvLoadNonce, finalUrl, effectiveUa, mpvPendingHeaders, preferDvMapping = preferDv, preferSwDecode = preferSwForLiveOnTv, startPositionMs = initialResumeMs)
         } else if (playErrorMsg == null) {
@@ -6433,22 +6421,14 @@ fun Media3PlayerOverlay(
                         } else false
                     }
                     Key.DirectionUp -> {
-                        if (session.isLive && session.episodes.size > 1) {
-                            val prevIdx = (session.currentIndex - 1 + session.episodes.size) % session.episodes.size
-                            onSwitchEpisode(prevIdx)
-                        } else if (session.episodes.isNotEmpty() || session.routes.isNotEmpty()) {
+                        if (session.episodes.isNotEmpty() || session.routes.isNotEmpty()) {
                             showEpisodePicker = true
                         }
                         true
                     }
                     Key.DirectionDown -> {
-                        if (session.isLive && session.episodes.size > 1) {
-                            val nextIdx = (session.currentIndex + 1) % session.episodes.size
-                            onSwitchEpisode(nextIdx)
-                        } else {
-                            tvControlsFocusTarget = "bottom"
-                            showControls = true
-                        }
+                        tvControlsFocusTarget = "bottom"
+                        showControls = true
                         true
                     }
                     else -> false
@@ -6697,7 +6677,10 @@ fun Media3PlayerOverlay(
                                     }
                                     override fun onDecodeModeChanged(mode: String) {
                                         mpvDecodeMode = mode
-                                        if (mode == "sw") {
+                                        if (mode == "hw_copy") {
+                                            detectedDolbyVisionStream = true
+                                            Toast.makeText(context, "检测到杜比视界视频流，已自动启用硬解原色映射(DV)", Toast.LENGTH_SHORT).show()
+                                        } else if (mode == "sw") {
                                             detectedDolbyVisionStream = true
                                             Toast.makeText(context, "检测到杜比视界视频流，已自动启用软解原色映射", Toast.LENGTH_SHORT).show()
                                         }
@@ -6720,6 +6703,14 @@ fun Media3PlayerOverlay(
                                         }
                                     }
                                     override fun onError(message: String) {
+                                        if (session.isLive && preferredEngineMode == "auto" && !autoFallbackUsedForEp) {
+                                            autoFallbackUsedForEp = true
+                                            playErrorMsg = null
+                                            isBuffering = true
+                                            Toast.makeText(context, "MPV 无法识别该直播流格式，正在尝试 ExoPlayer 播放", Toast.LENGTH_SHORT).show()
+                                            switchPlayerEngine("exo")
+                                            return
+                                        }
                                         isBuffering = false
                                         isPlaying = false
                                         playErrorMsg = message
@@ -6796,11 +6787,30 @@ fun Media3PlayerOverlay(
                     }
                 }
             }
-            LaunchedEffect(exoDetectedDolbyVision, useMpv, preferredEngineMode, resolving, autoFallbackUsedForEp) {
-                if (preferredEngineMode == "auto" && !TvMode.isTv(context) && !useMpv && !resolving && !autoFallbackUsedForEp && exoDetectedDolbyVision) {
+            val exoDvUnsupported = remember(tracksInspected, exoPlaybackState, videoWidth, videoHeight) {
+                exoPlayer.currentTracks.groups.any { group ->
+                    group.type == C.TRACK_TYPE_VIDEO && (0 until group.length).any { idx ->
+                        val fmt = group.getTrackFormat(idx)
+                        val mime = fmt.sampleMimeType?.lowercase().orEmpty()
+                        val codecs = fmt.codecs?.lowercase().orEmpty()
+                        val isDv = mime == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION ||
+                            mime.contains("dolby") ||
+                            codecs.contains("dvhe") ||
+                            codecs.contains("dvh1") ||
+                            codecs.contains("dvav") ||
+                            codecs.contains("dva1") ||
+                            codecs.contains("dav1")
+                        isDv && !group.isTrackSupported(idx)
+                    }
+                }
+            }
+            LaunchedEffect(exoDetectedDolbyVision, exoDvUnsupported, useMpv, preferredEngineMode, resolving, autoFallbackUsedForEp) {
+                val shouldSwitchDvToMpv = if (TvMode.isTv(context)) exoDvUnsupported else exoDetectedDolbyVision
+                if (preferredEngineMode == "auto" && !useMpv && !resolving && !autoFallbackUsedForEp && shouldSwitchDvToMpv) {
                     detectedDolbyVisionStream = true
                     autoFallbackUsedForEp = true
-                    Toast.makeText(context, "检测到杜比视界(DV)视频流，已自动切换 MPV 原色播放", Toast.LENGTH_SHORT).show()
+                    val tip = if (TvMode.isTv(context)) "设备不支持杜比视界直出硬解，已自动切换 MPV 硬解原色映射" else "检测到杜比视界(DV)视频流，已自动切换 MPV 原色播放"
+                    Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
                     switchPlayerEngine("mpv")
                 }
             }
@@ -7460,13 +7470,25 @@ if (showDownloaderPickerDialog) {
                                             
                                             Spacer(modifier = Modifier.height(6.dp))
                                             FilterChip(
-                                                selected = mpvDecodeMode == "sw",
+                                                selected = mpvDecodeMode != "hw",
                                                 onClick = {
                                                     val next = mpvViewRef?.cycleDecodeMode() ?: if (mpvDecodeMode == "sw") "hw" else "sw"
                                                     mpvDecodeMode = next
-                                                    Toast.makeText(context, if (next == "sw") "MPV 已切软解（杜比视界原色映射）" else "MPV 已切硬解（省电流畅）", Toast.LENGTH_SHORT).show()
+                                                    val msg = when (next) {
+                                                        "hw_copy" -> "MPV 已切硬解拷贝（杜比视界原色映射）"
+                                                        "sw" -> "MPV 已切软解（直播兼容/原色映射）"
+                                                        else -> "MPV 已切硬解（省电流畅）"
+                                                    }
+                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                                 },
-                                                label = { Text(if (mpvDecodeMode == "sw") "解码方式：软解(DV) · 点击切硬解" else "解码方式：硬解 · 点击切软解(DV)", style = MaterialTheme.typography.labelSmall) }
+                                                label = {
+                                                    val lbl = when (mpvDecodeMode) {
+                                                        "hw_copy" -> "解码方式：硬解拷贝(DV原色) · 点击切换"
+                                                        "sw" -> "解码方式：软解(DV) · 点击切换"
+                                                        else -> "解码方式：硬解 · 点击切换"
+                                                    }
+                                                    Text(lbl, style = MaterialTheme.typography.labelSmall)
+                                                }
                                             )
                                         }
                                     }
@@ -7554,7 +7576,7 @@ if (showDownloaderPickerDialog) {
                        BottomBarIcon(Icons.Filled.Refresh, "刷新", modifier = if (tvPlayerMode) Modifier.focusRequester(bottomFirstFocusRequester) else Modifier) { val cur = engineCurrentPosMs().coerceAtLeast(currentPosMs); if (cur > 0L) { pendingRefreshResumeMs = cur; if (!incognitoPlay && !session.isLive && session.vodId.isNotBlank() && durationMs > 0L) { val epName = session.episodes.getOrNull(session.currentIndex)?.name.orEmpty(); val epKey = PlayerPrefs.buildEpisodeProgressKey(session.sourceKey, session.vodId, session.title, epName, session.currentIndex); PlayerPrefs.updateWatchProgress(context, session.sourceKey, session.vodId, cur, durationMs); PlayerPrefs.saveEpisodeProgress(context, epKey, cur, durationMs) } }; resolving = true; if (useMpv) mpvViewRef?.stop() else { exoPlayer.stop(); exoPlayer.clearMediaItems() }; reloadNonce += 1; Toast.makeText(context, "正在刷新播放流...", Toast.LENGTH_SHORT).show() }
                        BottomBarIcon(Icons.Filled.Memory, if (useMpv) "MPV" else "Exo", active = useMpv) { switchPlayerEngine(if (useMpv) "exo" else "mpv") }
                        if (useMpv) {
-                           BottomBarIcon(Icons.Filled.Tune, if (mpvDecodeMode == "sw") "软解" else "硬解", active = mpvDecodeMode == "sw") { val next = mpvViewRef?.cycleDecodeMode() ?: if (mpvDecodeMode == "sw") "hw" else "sw"; mpvDecodeMode = next; Toast.makeText(context, if (next == "sw") "MPV 已切软解（杜比视界原色映射）" else "MPV 已切硬解（省电流畅）", Toast.LENGTH_SHORT).show() }
+                           BottomBarIcon(Icons.Filled.Tune, when (mpvDecodeMode) { "hw_copy" -> "硬解DV"; "sw" -> "软解"; else -> "硬解" }, active = mpvDecodeMode != "hw") { val next = mpvViewRef?.cycleDecodeMode() ?: if (mpvDecodeMode == "sw") "hw" else "sw"; mpvDecodeMode = next; val msg = when (next) { "hw_copy" -> "MPV 已切硬解拷贝（杜比视界原色映射）"; "sw" -> "MPV 已切软解"; else -> "MPV 已切硬解（省电流畅）" }; Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
                        }
                        BottomBarIcon(if (loudnessPercent <= 1f) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, "音量", active = activeBottomPanel == "volume") { activeBottomPanel = if (activeBottomPanel == "volume") "" else "volume" }
                        BottomBarIcon(Icons.Filled.ChatBubbleOutline, "弹幕", active = danmakuEnabled) { danmakuEnabled = !danmakuEnabled; PlayerPrefs.setDanmakuEnabled(context, danmakuEnabled); val tip = if (!danmakuEnabled) "已关闭弹幕" else if (danmakuItems.isNotEmpty()) "已开启弹幕（${danmakuSource.ifBlank { "在线" }} · ${danmakuItems.size}条）" else "已开启弹幕（当前片源暂未匹配到弹幕，可在设置配置弹幕API）"; Toast.makeText(context, tip, Toast.LENGTH_SHORT).show() }

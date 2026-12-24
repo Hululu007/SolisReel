@@ -302,7 +302,12 @@ class SolisMpvView @JvmOverloads constructor(
         mpv.setOptionString("hwdec-codecs", if (isTvDevice) "all" else "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
         mpv.setOptionString("ao", "audiotrack,opensles")
         if (isTvDevice) {
-            // TV 端 GPU/CPU 算力有限：轻量缩放/色调映射 + 跳过非参考帧环路滤波 + 丢帧保流畅
+            // TV 端 GPU 显存带宽与 CPU 算力有限：8-bit FBO 降带宽 + 关抖动/去色带 + 轻量缩放 + 解码/输出双丢帧防音画不同步
+            mpv.setOptionString("fbo-format", "rgba8")
+            mpv.setOptionString("dither-depth", "no")
+            mpv.setOptionString("correct-downscaling", "no")
+            mpv.setOptionString("linear-downscaling", "no")
+            mpv.setOptionString("sigmoid-upscaling", "no")
             mpv.setOptionString("scale", "bilinear")
             mpv.setOptionString("dscale", "bilinear")
             mpv.setOptionString("cscale", "bilinear")
@@ -310,7 +315,7 @@ class SolisMpvView @JvmOverloads constructor(
             mpv.setOptionString("interpolation", "no")
             mpv.setOptionString("tone-mapping", "hable")
             mpv.setOptionString("hdr-compute-peak", "no")
-            mpv.setOptionString("framedrop", "vo")
+            mpv.setOptionString("framedrop", "decoder+vo")
             mpv.setOptionString("vd-lavc-fast", "yes")
             mpv.setOptionString("vd-lavc-skiploopfilter", "nonref")
         } else {
@@ -319,9 +324,9 @@ class SolisMpvView @JvmOverloads constructor(
         }
         mpv.setOptionString("force-seekable", "yes")
         mpv.setOptionString("stream-lavf-o", "reconnect=1,reconnect_on_network_error=1,reconnect_delay_max=5")
-        mpv.setOptionString("demuxer-lavf-probesize", "2097152")
-        mpv.setOptionString("demuxer-lavf-analyzeduration", "1.5")
-        mpv.setOptionString("demuxer-lavf-o", "extension_picky=0")
+        mpv.setOptionString("demuxer-lavf-probesize", "5242880")
+        mpv.setOptionString("demuxer-lavf-analyzeduration", "5.0")
+        mpv.setOptionString("demuxer-lavf-o", "extension_picky=0,allowed_extensions=ALL")
         mpv.setOptionString("cache", "yes")
         mpv.setOptionString("cache-pause-initial", "no")
         mpv.setOptionString("cache-pause-wait", "2.0")
@@ -374,23 +379,25 @@ class SolisMpvView @JvmOverloads constructor(
 
     private fun hwdecOptionForMode(mode: String): String = when (mode) {
         "sw" -> "no"
+        "hw_copy" -> "mediacodec-copy"
         else -> "mediacodec,mediacodec-copy"
     }
 
     private fun maybeAutoEnableSoftwareForDv(vararg values: String?) {
         if (destroyed || !initialized) return
-        // TV 端盒子/电视 CPU 无法软解 4K 杜比视界，保持 MediaCodec 硬解，禁止自动降级为软解
-        if (isTvDevice) return
         if (values.none { isDolbyVisionValue(it) }) return
-        if (decodeMode == "sw" || userManuallySelectedDecode) return
-        decodeMode = "sw"
+        if (userManuallySelectedDecode) return
+        // TV 端使用 mediacodec-copy（硬解+DV原色映射）兼顾 4K 流畅度与色彩准确；手机端保持原策略
+        val targetMode = if (isTvDevice) "hw_copy" else "sw"
+        if (decodeMode == targetMode) return
+        decodeMode = targetMode
         runCatching {
-            mpv.setPropertyString("hwdec", "no")
+            mpv.setPropertyString("hwdec", hwdecOptionForMode(targetMode))
             if (!userPaused && fileActive) {
                 mpv.setPropertyBoolean("pause", false)
             }
         }
-        mainHandler.post { listener?.onDecodeModeChanged("sw") }
+        mainHandler.post { listener?.onDecodeModeChanged(targetMode) }
     }
 
     private fun trySeekReloadOnEarlyEnd(): Boolean {
@@ -479,7 +486,12 @@ class SolisMpvView @JvmOverloads constructor(
         audioCodecName = ""
         isBufferingState = true
         runCatching {
-            val initialMode = if (preferSwDecode || (preferDvMapping && !isTvDevice)) "sw" else "hw"
+            val initialMode = when {
+                preferSwDecode -> "sw"
+                preferDvMapping && isTvDevice -> "hw_copy"
+                preferDvMapping -> "sw"
+                else -> "hw"
+            }
             decodeMode = initialMode
             mpv.setPropertyString("hwdec", hwdecOptionForMode(initialMode))
             if (!userAgent.isNullOrBlank()) {
@@ -561,7 +573,15 @@ class SolisMpvView @JvmOverloads constructor(
 
     fun cycleDecodeMode(): String {
         userManuallySelectedDecode = true
-        val next = if (decodeMode == "sw") "hw" else "sw"
+        val next = if (isTvDevice) {
+            when (decodeMode) {
+                "hw" -> "hw_copy"
+                "hw_copy" -> "sw"
+                else -> "hw"
+            }
+        } else {
+            if (decodeMode == "sw") "hw" else "sw"
+        }
         decodeMode = next
         if (initialized && !destroyed) {
             runCatching {
