@@ -1833,14 +1833,39 @@ function renderLiveChannels() {
   const groupPickerBtn = $('btn-live-group-picker');
   const grid = $('live-channel-grid');
   if (!grid) return;
+
+  // 按「分组 + 频道名」合并去重，保留全部备用线路供播放容错，避免同频道在列表里重复出现多张卡片
+  const dedupeLiveList = (list, byNameOnly = false) => {
+    const map = new Map();
+    for (const c of list) {
+      const gName = (c.group || '默认频道').trim() || '默认频道';
+      const cName = (c.name || '').trim();
+      const key = byNameOnly ? cName : `${gName}::${cName}`;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, { ...c, group: gName, _routeCount: 1, _backups: [c] });
+      } else {
+        const dupUrl = existing._backups.some((b) => b.url === c.url && (b.ua || '') === (c.ua || ''));
+        if (!dupUrl) {
+          existing._backups.push(c);
+          existing._routeCount = existing._backups.length;
+        }
+      }
+    }
+    return Array.from(map.values());
+  };
+
+  const uniqueByGroup = dedupeLiveList(state.liveChannels, false);
+  const uniqueAll = dedupeLiveList(state.liveChannels, true);
+
   const groupCounts = new Map();
-  for (const c of state.liveChannels) {
+  for (const c of uniqueByGroup) {
     const gName = c.group || '默认频道';
     groupCounts.set(gName, (groupCounts.get(gName) || 0) + 1);
   }
   const groups = ['全部', ...groupCounts.keys()];
   const curLiveId = $('live-source-select')?.value || '';
-  const curGrpCount = state.liveGroup === '全部' ? state.liveChannels.length : (groupCounts.get(state.liveGroup) || 0);
+  const curGrpCount = state.liveGroup === '全部' ? uniqueAll.length : (groupCounts.get(state.liveGroup) || 0);
   if (groupPickerBtn) {
     const grpLabel = state.liveGroup === '全部' ? '全部频道' : state.liveGroup;
     groupPickerBtn.textContent = `分组：${grpLabel} (${curGrpCount}) ▾`;
@@ -1850,7 +1875,7 @@ function renderLiveChannels() {
   if (targetContainer) {
     const groupFrag = document.createDocumentFragment();
     groups.forEach((g) => {
-      const cnt = g === '全部' ? state.liveChannels.length : (groupCounts.get(g) || 0);
+      const cnt = g === '全部' ? uniqueAll.length : (groupCounts.get(g) || 0);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `live-source-pill ${state.liveGroup === g ? 'active' : ''}`;
@@ -1871,8 +1896,8 @@ function renderLiveChannels() {
   }
 
   const filtered = state.liveGroup === '全部'
-    ? state.liveChannels
-    : state.liveChannels.filter((c) => (c.group || '默认频道') === state.liveGroup);
+    ? uniqueAll
+    : uniqueByGroup.filter((c) => (c.group || '默认频道') === state.liveGroup);
 
   if (filtered.length === 0) {
     grid.innerHTML = '<div class="empty-state">当前分组暂无直播频道</div>';
@@ -1930,7 +1955,7 @@ function renderLiveChannels() {
       nameEl.textContent = ch.name || '';
       const grpEl = document.createElement('div');
       grpEl.className = 'live-group';
-      grpEl.textContent = ch.group || '默认频道';
+      grpEl.textContent = (ch._routeCount > 1) ? `${ch.group || '默认频道'} · ${ch._routeCount}路备源` : (ch.group || '默认频道');
       card.append(nameEl, grpEl);
       frag.appendChild(card);
     }
@@ -2099,9 +2124,11 @@ function renderHomeHeroCarousel(items) {
     return `
       <div class="hero-carousel-slide" data-hero-idx="${idx}">
         <div class="hero-carousel-bg" style="background-image:url('${escapeHtml(pic)}')"></div>
+        <div class="hero-carousel-art-wrap">
+          <img class="hero-carousel-art" src="${escapeHtml(pic)}" alt="" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
+        </div>
         <div class="hero-carousel-scrim"></div>
         <div class="hero-carousel-inner">
-          <img class="hero-carousel-poster" src="${escapeHtml(pic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
           <div class="hero-carousel-meta">
             <div class="hero-carousel-badges">
               <span class="hero-carousel-tag">影院精选 · ${srcName}</span>
@@ -2113,6 +2140,7 @@ function renderHomeHeroCarousel(items) {
               <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">${ctaLabel}</button>
             </div>
           </div>
+          <img class="hero-carousel-poster" src="${escapeHtml(pic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
         </div>
       </div>
     `;

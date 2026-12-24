@@ -3525,12 +3525,21 @@ fun LiveScreen(
     }
     val currentSourceLabel = sourceItems.firstOrNull { it.first.key == selectedLiveKey }?.second ?: "选择直播源"
 
-    val groups = channels.map { it.group.ifBlank { "默认分组" } }.distinct()
-    val groupCounts = channels.groupingBy { it.group.ifBlank { "默认分组" } }.eachCount()
-    val filteredChannels = if (selectedChannelGroup == null) channels else channels.filter { it.group.ifBlank { "默认分组" } == selectedChannelGroup }
+    val uniqueByGroup = remember(channels) {
+        channels.distinctBy { "${it.group.ifBlank { "默认分组" }}::${it.name.trim()}" }
+    }
+    val uniqueAll = remember(channels) {
+        channels.distinctBy { it.name.trim() }
+    }
+    val channelRouteCounts = remember(channels) {
+        channels.groupingBy { it.name.trim() }.eachCount()
+    }
+    val groups = uniqueByGroup.map { it.group.ifBlank { "默认分组" } }.distinct()
+    val groupCounts = uniqueByGroup.groupingBy { it.group.ifBlank { "默认分组" } }.eachCount()
+    val filteredChannels = if (selectedChannelGroup == null) uniqueAll else uniqueByGroup.filter { it.group.ifBlank { "默认分组" } == selectedChannelGroup }
     val groupItems: List<Pair<String?, String>> =
-        listOf(null to "全部频道 (${channels.size})") + groups.map { g -> g to "$g (${groupCounts[g] ?: 0})" }
-    val currentGroupLabel = selectedChannelGroup?.let { g -> "$g (${groupCounts[g] ?: 0})" } ?: "全部频道 (${channels.size})"
+        listOf(null to "全部频道 (${uniqueAll.size})") + groups.map { g -> g to "$g (${groupCounts[g] ?: 0})" }
+    val currentGroupLabel = selectedChannelGroup?.let { g -> "$g (${groupCounts[g] ?: 0})" } ?: "全部频道 (${uniqueAll.size})"
 
     LazyColumn(
         state = listState,
@@ -3781,9 +3790,14 @@ fun LiveScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(channel.name, fontWeight = FontWeight.Medium)
-                            if (channel.group.isNotBlank()) {
+                            val routeCnt = channelRouteCounts[channel.name.trim()] ?: 1
+                            val subLabel = listOfNotNull(
+                                channel.group.takeIf { it.isNotBlank() },
+                                if (routeCnt > 1) "${routeCnt}路备源" else null
+                            ).joinToString(" · ")
+                            if (subLabel.isNotBlank()) {
                                 Text(
-                                    text = channel.group,
+                                    text = subLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
