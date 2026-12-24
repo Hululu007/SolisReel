@@ -4185,7 +4185,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             drive_qr_poll,
             open_drive_login_window,
             save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component, install_runtime_component,
-            get_app_version, get_desktop_window_prefs, save_desktop_window_prefs, get_current_window_size, fetch_douban_meta, decode_heic_to_data_url, check_app_update, download_and_install_update, open_external_url,
+            get_app_version, get_desktop_window_prefs, save_desktop_window_prefs, get_current_window_size, fetch_douban_meta, decode_heic_to_data_url, check_app_update, download_and_install_update, open_external_url, download_music_track, open_music_download_dir,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| {
@@ -4381,6 +4381,326 @@ async fn check_app_update(state: State<'_, AppState>) -> Result<AppUpdateInfo, S
         });
     }
     Err(format!("无法连接更新服务器：{last_err}"))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+struct DownloadMusicRequest {
+    url: String,
+    resolved_url: String,
+    source_id: String,
+    route_name: String,
+    title: String,
+    artist: String,
+    quality: String,
+    custom_headers: HashMap<String, String>,
+}
+
+impl Default for DownloadMusicRequest {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            resolved_url: String::new(),
+            source_id: String::new(),
+            route_name: String::new(),
+            title: String::new(),
+            artist: String::new(),
+            quality: String::new(),
+            custom_headers: HashMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct DownloadMusicResult {
+    ok: bool,
+    path: String,
+    filename: String,
+    folder: String,
+    size_bytes: u64,
+    quality: String,
+}
+
+fn sanitize_music_filename(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => ' ',
+            _ => c,
+        })
+        .collect();
+    let compact = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = compact.trim_matches(|c| c == '.' || c == ' ' || c == '_');
+    if trimmed.is_empty() {
+        "SolisReel_Track".to_string()
+    } else {
+        trimmed.chars().take(120).collect()
+    }
+}
+
+fn detect_audio_extension(url: &str, content_type: &str, quality: &str) -> &'static str {
+    let ct = content_type.to_ascii_lowercase();
+    if ct.contains("flac") {
+        return "flac";
+    }
+    if ct.contains("mpeg") || ct.contains("mp3") {
+        return "mp3";
+    }
+    if ct.contains("mp4") || ct.contains("aac") || ct.contains("m4a") {
+        return "m4a";
+    }
+    if ct.contains("wav") {
+        return "wav";
+    }
+    if ct.contains("ogg") || ct.contains("opus") {
+        return "ogg";
+    }
+    let clean_path = url
+        .split('?')
+        .next()
+        .unwrap_or(url)
+        .split('#')
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
+    for ext in ["flac", "mp3", "m4a", "wav", "aac", "ogg", "opus", "ape"] {
+        if clean_path.ends_with(&format!(".{ext}")) {
+            return ext;
+        }
+    }
+    let ql = quality.to_ascii_lowercase();
+    if ql.contains("flac") || ql.contains("母带") || ql.contains("master") || ql.contains("hi-res") || ql.contains("hires") || ql.contains("无损") {
+        "flac"
+    } else {
+        "mp3"
+    }
+}
+
+fn resolve_music_download_dir() -> Result<PathBuf, String> {
+    let base = dirs::audio_dir()
+        .or_else(dirs::download_dir)
+        .or_else(dirs::home_dir)
+        .ok_or_else(|| "无法定位系统音乐/下载目录".to_string())?;
+    let dir = base.join("SolisReel");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建音乐下载目录失败：{e}"))?;
+    Ok(dir)
+}
+
+#[tauri::command]
+fn open_music_download_dir() -> Result<String, String> {
+    let dir = resolve_music_download_dir()?;
+    let dir_str = dir.to_string_lossy().to_string();
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&dir_str)
+            .spawn()
+            .map_err(|e| format!("打开音乐文件夹失败：{e}"))?;
+    }
+    Ok(dir_str)
+}
+
+#[tauri::command]
+async fn download_music_track(
+    state: State<'_, AppState>,
+    mut req: DownloadMusicRequest,
+) -> Result<DownloadMusicResult, String> {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+
+    let mut download_url = if req.resolved_url.trim().starts_with("http://")
+        || req.resolved_url.trim().starts_with("https://")
+    {
+        req.resolved_url.trim().to_string()
+    } else {
+        req.url.trim().to_string()
+    };
+    let mut headers = req.custom_headers.clone();
+    let mut actual_quality = req.quality.trim().to_string();
+
+    let needs_resolve = download_url.to_ascii_lowercase().starts_with("lxplay://")
+        || (!download_url.starts_with("http://") && !download_url.starts_with("https://"));
+    if needs_resolve && !req.source_id.trim().is_empty() {
+        let sources = state.core.store.list_sources().await;
+        if let Some(src) = sources.iter().find(|s| s.id == req.source_id) {
+            if src.source_type == "tvbox_t4" {
+                if let Ok(resolved) =
+                    cms::resolve_t4_play(&state.core.client, src, &req.route_name, &download_url).await
+                {
+                    if !resolved.url.trim().is_empty() {
+                        download_url = resolved.url.trim().to_string();
+                    }
+                    for (k, v) in resolved.headers {
+                        headers.entry(k).or_insert(v);
+                    }
+                }
+            } else if src.is_spider() {
+                if let Some(kind) = solis_core::SpiderRuntimeManager::kind_for_source_type(&src.source_type) {
+                    let _ = state
+                        .runtime_host
+                        .ensure_runtime_running(kind, &state.core.spider, &state.core.client)
+                        .await;
+                }
+                let resolved = state
+                    .core
+                    .spider
+                    .resolve_play(src, &req.route_name, &download_url)
+                    .await
+                    .map_err(|e| format!("解析歌曲下载地址失败：{e}"))?;
+                if !resolved.url.trim().is_empty() {
+                    download_url = resolved.url.trim().to_string();
+                }
+                for (k, v) in resolved.headers {
+                    headers.insert(k, v);
+                }
+            }
+        }
+    }
+
+    let internal_keys: Vec<String> = headers
+        .keys()
+        .filter(|k| {
+            let lk = k.to_ascii_lowercase();
+            lk == "x-solis-actual-quality"
+                || lk == "x-solis-requested-quality"
+                || lk == "x-solis-failed-qualities"
+        })
+        .cloned()
+        .collect();
+    for k in internal_keys {
+        if let Some(val) = headers.remove(&k) {
+            if k.eq_ignore_ascii_case("x-solis-actual-quality") && !val.trim().is_empty() {
+                actual_quality = val.trim().to_string();
+            }
+        }
+    }
+
+    if !download_url.starts_with("http://") && !download_url.starts_with("https://") {
+        return Err("未能解析到可下载的音频直链".to_string());
+    }
+
+    let mut req_builder = state.core.client.get(&download_url);
+    let mut has_ua = false;
+    for (k, v) in &headers {
+        if k.eq_ignore_ascii_case("user-agent") {
+            has_ua = true;
+        }
+        req_builder = req_builder.header(k.as_str(), v.as_str());
+    }
+    if !has_ua {
+        req_builder = req_builder.header(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        );
+    }
+
+    let resp = req_builder
+        .send()
+        .await
+        .map_err(|e| format!("请求音频流失败：{e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("音频下载失败（HTTP {}）", resp.status().as_u16()));
+    }
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let ct_lower = content_type.to_ascii_lowercase();
+    if ct_lower.contains("text/html") || ct_lower.contains("application/json") {
+        return Err("音源返回了无效的音频内容，无法下载".to_string());
+    }
+
+    let ext = detect_audio_extension(&download_url, &content_type, &actual_quality);
+    let dir = resolve_music_download_dir()?;
+
+    let title_clean = req.title.trim();
+    let artist_clean = req.artist.trim();
+    let base_name_raw = if !artist_clean.is_empty()
+        && !title_clean.is_empty()
+        && !title_clean.contains(artist_clean)
+    {
+        format!("{artist_clean} - {title_clean}")
+    } else if !title_clean.is_empty() {
+        title_clean.to_string()
+    } else {
+        "SolisReel_Track".to_string()
+    };
+    let q_suffix = if !actual_quality.is_empty() {
+        format!(" [{}]", sanitize_music_filename(&actual_quality))
+    } else {
+        String::new()
+    };
+    let stem = sanitize_music_filename(&format!("{base_name_raw}{q_suffix}"));
+
+    let mut final_path = dir.join(format!("{stem}.{ext}"));
+    let mut seq = 1u32;
+    while final_path.exists() && seq < 1000 {
+        final_path = dir.join(format!("{stem} ({seq}).{ext}"));
+        seq += 1;
+    }
+    let part_path = dir.join(format!(
+        ".{}.{}.part",
+        stem,
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    ));
+
+    let mut file = tokio::fs::File::create(&part_path)
+        .await
+        .map_err(|e| format!("创建本地文件失败：{e}"))?;
+    let mut stream = resp.bytes_stream();
+    let mut total_bytes: u64 = 0;
+    while let Some(chunk) = stream.next().await {
+        match chunk {
+            Ok(bytes) => {
+                if let Err(e) = file.write_all(&bytes).await {
+                    let _ = tokio::fs::remove_file(&part_path).await;
+                    return Err(format!("写入音频文件失败：{e}"));
+                }
+                total_bytes += bytes.len() as u64;
+            }
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err(format!("下载中断：{e}"));
+            }
+        }
+    }
+    if let Err(e) = file.flush().await {
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err(format!("保存音频文件失败：{e}"));
+    }
+    drop(file);
+
+    if total_bytes < 4096 {
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err("下载的文件过小，可能不是有效音频".to_string());
+    }
+
+    tokio::fs::rename(&part_path, &final_path)
+        .await
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&part_path);
+            format!("完成文件保存失败：{e}")
+        })?;
+
+    let filename = final_path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| format!("{stem}.{ext}"));
+
+    Ok(DownloadMusicResult {
+        ok: true,
+        path: final_path.to_string_lossy().to_string(),
+        filename,
+        folder: dir.to_string_lossy().to_string(),
+        size_bytes: total_bytes,
+        quality: actual_quality,
+    })
 }
 
 #[tauri::command]

@@ -8450,10 +8450,20 @@ async function openMusicHubDetailLevel(item, prevLabel = '') {
             <div class="music-tree-title">${escapeHtml(ep.name || `第 ${epIdx + 1} 首`)}</div>
             <div class="music-tree-sub">${escapeHtml(route.name || sourceName)}</div>
           </div>
+          <button type="button" class="music-row-dl-btn" title="下载歌曲到本机">⬇</button>
           <button type="button" class="music-row-pl-btn" title="加入自建歌单">+</button>
           <button type="button" class="music-row-fav-btn ${isFav ? 'active' : ''}" title="${isFav ? '取消收藏' : '收藏'}">${isFav ? '♥' : '♡'}</button>
           <span class="music-tree-arrow">▶</span>
         `;
+        const dlBtn = row.querySelector('.music-row-dl-btn');
+        if (dlBtn) {
+          dlBtn.onclick = (e) => {
+            e.stopPropagation();
+            if (typeof downloadDesktopMusicTrack === 'function') {
+              downloadDesktopMusicTrack(trackObj, dlBtn);
+            }
+          };
+        }
         row.querySelector('.music-row-pl-btn').onclick = (e) => {
           e.stopPropagation();
           _addTrackToMusicPlaylist(trackObj);
@@ -9154,6 +9164,71 @@ function _getDesktopQualityVisual(qualityKey, fallbackLabel) {
   };
 }
 
+async function downloadDesktopMusicTrack(trackMeta, triggerBtn = null) {
+  if (!trackMeta) return;
+  if (triggerBtn && triggerBtn.dataset.downloading === '1') return;
+  const origText = triggerBtn ? triggerBtn.textContent : '';
+  const origTitle = triggerBtn ? triggerBtn.title : '';
+  if (triggerBtn) {
+    triggerBtn.dataset.downloading = '1';
+    triggerBtn.classList.add('downloading');
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = triggerBtn.id === 'btn-music-download' ? '下载中…' : '…';
+  }
+  const rawName = String(trackMeta.episode_name || trackMeta.title || trackMeta.vod_name || '未命名歌曲')
+    .replace(/^\d+\.\s*/, '')
+    .trim();
+  let artist = String(trackMeta.artist || '').trim();
+  let title = rawName;
+  if (!artist && rawName.includes(' - ')) {
+    const parts = rawName.split(' - ');
+    artist = parts[0].trim();
+    title = parts.slice(1).join(' - ').trim() || rawName;
+  }
+  showToast(`正在下载：${title}…`, 2000);
+  try {
+    const res = await invoke('download_music_track', {
+      req: {
+        url: String(trackMeta.url || ''),
+        resolved_url: String(trackMeta.resolved_url || ''),
+        source_id: String(trackMeta.source_id || ''),
+        route_name: String(trackMeta.route_name || ''),
+        title,
+        artist,
+        quality: String(trackMeta.quality || ''),
+        custom_headers: {},
+      },
+    });
+    const mb = res && res.size_bytes ? (res.size_bytes / (1024 * 1024)).toFixed(1) : '';
+    const sizeText = mb ? `（${mb} MB）` : '';
+    showToast(`已下载到 音乐/SolisReel：${res?.filename || title}${sizeText}`, 3600);
+    if (triggerBtn) {
+      triggerBtn.classList.remove('downloading');
+      triggerBtn.classList.add('downloaded');
+      triggerBtn.textContent = triggerBtn.id === 'btn-music-download' ? '✓ 已下载' : '✓';
+      triggerBtn.title = res?.path ? `已保存：${res.path}` : '已下载';
+      setTimeout(() => {
+        if (triggerBtn.id === 'btn-music-download') {
+          triggerBtn.textContent = '⬇ 下载';
+          triggerBtn.classList.remove('downloaded');
+        }
+      }, 3000);
+    }
+  } catch (err) {
+    showToast(`下载失败：${err?.message || err}`, 3200);
+    if (triggerBtn) {
+      triggerBtn.classList.remove('downloading');
+      triggerBtn.textContent = origText;
+      triggerBtn.title = origTitle;
+    }
+  } finally {
+    if (triggerBtn) {
+      delete triggerBtn.dataset.downloading;
+      triggerBtn.disabled = false;
+    }
+  }
+}
+
 function refreshDesktopMusicControls() {
   _updateDesktopPlayModeBtn();
   const listBtn = $('btn-music-queue');
@@ -9249,6 +9324,28 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
     $('btn-music-play-mode')?.addEventListener('click', (e) => {
       e.stopPropagation();
       cycleDesktopMusicPlayMode();
+    });
+    $('btn-music-download')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const ctx = state.playerContext;
+      if (!ctx || !ctx.req) {
+        showToast('当前没有正在播放的歌曲', 1800);
+        return;
+      }
+      const btn = e.currentTarget;
+      const titleEl = $('music-song-title');
+      const artistEl = $('music-song-artist');
+      const curTitle = (titleEl?.textContent || '').trim();
+      const curArtist = (artistEl?.textContent || '').trim();
+      await downloadDesktopMusicTrack({
+        url: ctx.req.url || '',
+        resolved_url: (ctx.effectiveUrl && /^https?:\/\//i.test(ctx.effectiveUrl)) ? ctx.effectiveUrl : '',
+        source_id: ctx.req.source_id || '',
+        route_name: ctx.req.route_name || '',
+        episode_name: (curTitle && curTitle !== '--') ? curTitle : (ctx.req.episode_name || ctx.req.vod_name || ''),
+        artist: (curArtist && curArtist !== '--') ? curArtist : '',
+        quality: ctx.actualQualityLabel || ctx.actualQualityKey || '',
+      }, btn);
     });
     $('btn-music-quality')?.addEventListener('click', (e) => {
       e.stopPropagation();

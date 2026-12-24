@@ -5,7 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentValues
 import android.content.Context
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
+import java.io.File
+import java.io.FileOutputStream
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
@@ -80,7 +86,8 @@ data class MusicPlaybackState(
     val lyrics: List<LyricLine> = emptyList(),
     val lyricsLoading: Boolean = false,
     val errorMsg: String? = null,
-    val autoSwitchToVideoSession: PlayerSession? = null
+    val autoSwitchToVideoSession: PlayerSession? = null,
+    val downloadingTrackUrls: Set<String> = emptySet()
 )
 
 fun isLikelyAudioUrl(url: String): Boolean {
@@ -532,6 +539,8 @@ object MusicPlaybackManager {
     private var forceAudioMode: Boolean = false
     @Volatile
     private var currentResolvedUrl: String = ""
+    @Volatile
+    private var currentResolvedHeaders: Map<String, String> = emptyMap()
     @Volatile
     private var currentRequestedQualityKey: String = ""
     @Volatile
@@ -1040,6 +1049,7 @@ object MusicPlaybackManager {
                     }
                 }
                 currentResolvedUrl = playUrl
+                currentResolvedHeaders = headers.toMap()
 
                 if (!playUrl.startsWith("http://", ignoreCase = true) && !playUrl.startsWith("https://", ignoreCase = true)) {
                     val isLxSource = rawUrl.trim().startsWith("lxplay://", ignoreCase = true)
@@ -1228,6 +1238,245 @@ object MusicPlaybackManager {
             )
         }
         playIndex(safeIdx)
+    }
+
+    private fun sanitizeFileName(raw: String): String {
+        val cleaned = raw.map { ch ->
+            when {
+                ch in "<>:\"/\\|?*" -> '_'
+                ch.code < 32 -> ' '
+                else -> ch
+            }
+        }.joinToString("")
+        val compact = cleaned.trim().replace(Regex("\\s+"), " ").trim('.', ' ', '_')
+        return if (compact.isBlank()) "SolisReel_Track" else compact.take(100)
+    }
+
+    private fun detectAudioMimeAndExt(url: String, contentType: String, quality: String): Pair<String, String> {
+        val ct = contentType.lowercase()
+        when {
+            ct.contains("flac") -> return "audio/flac" to "flac"
+            ct.contains("mpeg") || ct.contains("mp3") -> return "audio/mpeg" to "mp3"
+            ct.contains("mp4") || ct.contains("aac") || ct.contains("m4a") -> return "audio/mp4" to "m4a"
+            ct.contains("wav") -> return "audio/wav" to "wav"
+            ct.contains("ogg") || ct.contains("opus") -> return "audio/ogg" to "ogg"
+        }
+        val clean = url.substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            clean.endsWith(".flac") -> "audio/flac" to "flac"
+            clean.endsWith(".mp3") -> "audio/mpeg" to "mp3"
+            clean.endsWith(".m4a") || clean.endsWith(".aac") -> "audio/mp4" to "m4a"
+            clean.endsWith(".wav") -> "audio/wav" to "wav"
+            clean.endsWith(".ogg") || clean.endsWith(".opus") -> "audio/ogg" to "ogg"
+            quality.lowercase().let {
+                it.contains("flac") || it.contains("母带") || it.contains("master") || it.contains("hi-res") || it.contains("hires") || it.contains("无损")
+            } -> "audio/flac" to "flac"
+            else -> "audio/mpeg" to "mp3"
+        }
+    }
+
+    fun downloadTrack(
+        context: Context,
+        rawUrl: String,
+        title: String,
+        artist: String = "",
+        sourceKey: String = "",
+        vodId: String = "",
+        routeName: String = "",
+        qualityHint: String = ""
+    ) {
+        val appCtx = context.applicationContext
+        val trackKey = rawUrl.trim().ifBlank { "$title|$artist" }
+        if (_state.value.downloadingTrackUrls.contains(trackKey)) {
+            mainHandler.post {
+                Toast.makeText(appCtx, "该歌曲正在下载中…", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        _state.update { it.copy(downloadingTrackUrls = it.downloadingTrackUrls + trackKey) }
+        mainHandler.post {
+            Toast.makeText(appCtx, "正在下载：${title.ifBlank { "歌曲" }}…", Toast.LENGTH_SHORT).show()
+        }
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                var playUrl = rawUrl.trim()
+                val headers = LinkedHashMap<String, String>()
+                var actualQuality = qualityHint.trim()
+
+                val curState = _state.value
+                val samePlaying = curState.active &&
+                    curState.session?.directUrl?.trim() == playUrl &&
+                    (currentResolvedUrl.startsWith("http://", ignoreCase = true) ||
+                        currentResolvedUrl.startsWith("https://", ignoreCase = true))
+
+                if (samePlaying) {
+                    playUrl = currentResolvedUrl
+                    headers.putAll(currentResolvedHeaders)
+                    if (actualQuality.isBlank()) {
+                        actualQuality = curState.qualityLabel.ifBlank { formatQualityKeyLabel(curState.actualQualityKey) }
+                    }
+                } else {
+                    val needsResolve = playUrl.startsWith("lxplay://", ignoreCase = true) ||
+                        (!playUrl.startsWith("http://", ignoreCase = true) && !playUrl.startsWith("https://", ignoreCase = true))
+                    if (needsResolve && sourceKey.isNotBlank()) {
+                        val res = SolisNative.call("resolve_play", JSONObject().apply {
+                            put("sourceKey", sourceKey)
+                            put("vodId", vodId)
+                            put("flag", routeName)
+                            put("url", playUrl)
+                        })
+                        val obj = when (res) {
+                            is JSONObject -> res
+                            is String -> runCatching { JSONObject(res) }.getOrNull()
+                            else -> null
+                        }
+                        val resolved = obj?.optString("url").orEmpty().trim()
+                        if (resolved.isNotBlank()) playUrl = resolved
+                        val hdrObj = obj?.optJSONObject("headers") ?: obj?.optJSONObject("header")
+                        if (hdrObj != null) {
+                            val keys = hdrObj.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next()
+                                val v = hdrObj.optString(k)
+                                if (k.equals("x-solis-actual-quality", ignoreCase = true)) {
+                                    if (v.isNotBlank()) actualQuality = formatQualityKeyLabel(v)
+                                } else if (
+                                    !k.equals("x-solis-requested-quality", ignoreCase = true) &&
+                                    !k.equals("x-solis-failed-qualities", ignoreCase = true) &&
+                                    v.isNotBlank()
+                                ) {
+                                    headers[k] = v
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!playUrl.startsWith("http://", ignoreCase = true) && !playUrl.startsWith("https://", ignoreCase = true)) {
+                    throw IllegalStateException("未能解析到可下载的音频直链")
+                }
+
+                val conn = (URL(playUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                    requestMethod = "GET"
+                    var hasUa = false
+                    headers.forEach { (k, v) ->
+                        if (k.equals("User-Agent", ignoreCase = true)) hasUa = true
+                        setRequestProperty(k, v)
+                    }
+                    if (!hasUa) {
+                        setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    }
+                }
+
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    throw IllegalStateException("音频下载失败（HTTP $code）")
+                }
+                val contentType = conn.contentType.orEmpty()
+                val ctLower = contentType.lowercase()
+                if (ctLower.contains("text/html") || ctLower.contains("application/json")) {
+                    conn.disconnect()
+                    throw IllegalStateException("音源返回了无效的音频内容")
+                }
+
+                val (mimeType, ext) = detectAudioMimeAndExt(playUrl, contentType, actualQuality)
+                val cleanTitle = title.replace(Regex("^\\d+\\.\\s*"), "").trim()
+                val cleanArtist = artist.trim()
+                val baseName = when {
+                    cleanArtist.isNotBlank() && cleanTitle.isNotBlank() && !cleanTitle.contains(cleanArtist) -> "$cleanArtist - $cleanTitle"
+                    cleanTitle.isNotBlank() -> cleanTitle
+                    else -> "SolisReel_Track"
+                }
+                val qTag = if (actualQuality.isNotBlank()) " [${sanitizeFileName(actualQuality)}]" else ""
+                val displayName = "${sanitizeFileName(baseName + qTag)}.$ext"
+
+                var totalBytes = 0L
+                val savedLocation: String
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val resolver = appCtx.contentResolver
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/SolisReel")
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("无法创建媒体库音频文件")
+                    try {
+                        resolver.openOutputStream(uri)?.use { out ->
+                            conn.inputStream.use { inp ->
+                                val buf = ByteArray(16 * 1024)
+                                while (true) {
+                                    val n = inp.read(buf)
+                                    if (n <= 0) break
+                                    out.write(buf, 0, n)
+                                    totalBytes += n
+                                }
+                            }
+                            out.flush()
+                        } ?: throw IllegalStateException("无法写入音频文件")
+                        if (totalBytes < 4096L) {
+                            resolver.delete(uri, null, null)
+                            throw IllegalStateException("下载的文件过小，可能不是有效音频")
+                        }
+                        val doneValues = ContentValues().apply {
+                            put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        }
+                        resolver.update(uri, doneValues, null, null)
+                    } catch (e: Throwable) {
+                        runCatching { resolver.delete(uri, null, null) }
+                        throw e
+                    }
+                    savedLocation = "音乐/SolisReel/$displayName"
+                } else {
+                    val dir = File(appCtx.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "SolisReel")
+                    if (!dir.exists()) dir.mkdirs()
+                    val outFile = File(dir, displayName)
+                    val tmpFile = File(dir, ".$displayName.part")
+                    try {
+                        FileOutputStream(tmpFile).use { out ->
+                            conn.inputStream.use { inp ->
+                                val buf = ByteArray(16 * 1024)
+                                while (true) {
+                                    val n = inp.read(buf)
+                                    if (n <= 0) break
+                                    out.write(buf, 0, n)
+                                    totalBytes += n
+                                }
+                            }
+                            out.flush()
+                        }
+                        if (totalBytes < 4096L) {
+                            tmpFile.delete()
+                            throw IllegalStateException("下载的文件过小，可能不是有效音频")
+                        }
+                        if (outFile.exists()) outFile.delete()
+                        tmpFile.renameTo(outFile)
+                    } catch (e: Throwable) {
+                        tmpFile.delete()
+                        throw e
+                    }
+                    savedLocation = outFile.absolutePath
+                }
+                conn.disconnect()
+
+                val mbStr = String.format("%.1f MB", totalBytes / (1024.0 * 1024.0))
+                mainHandler.post {
+                    Toast.makeText(appCtx, "已下载到 $savedLocation（$mbStr）", Toast.LENGTH_LONG).show()
+                }
+            } catch (t: Throwable) {
+                mainHandler.post {
+                    Toast.makeText(appCtx, "下载失败：${t.message ?: "未知错误"}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                _state.update { it.copy(downloadingTrackUrls = it.downloadingTrackUrls - trackKey) }
+            }
+        }
     }
 
     fun retryCurrent() {

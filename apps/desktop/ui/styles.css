@@ -6353,3 +6353,38 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   color: #cbd5e1 !important;
 }
 .music-quality-opt.music-q-128k .music-q-icon { color: #cbd5e1; }
+
+
+/* 音乐下载按钮样式（播放器 + 歌曲列表） */
+.music-row-dl-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+.music-row-dl-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #38bdf8;
+}
+.music-row-dl-btn.downloading,
+#btn-music-download.downloading {
+  opacity: 0.7;
+  cursor: wait;
+}
+.music-row-dl-btn.downloaded,
+#btn-music-download.downloaded {
+  background: rgba(16, 185, 129, 0.22) !important;
+  border-color: rgba(52, 211, 153, 0.55) !important;
+  color: #34d399 !important;
+}

@@ -139,6 +139,7 @@ import org.json.JSONObject
 import android.widget.Toast
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -1807,6 +1808,57 @@ fun MusicPlayerScreen(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
+                        }
+                    }
+                    if (!isTvPlayer) {
+                        val curTrackUrl = state.session?.directUrl.orEmpty()
+                        val isDownloadingNow = state.downloadingTrackUrls.contains(curTrackUrl)
+                        Spacer(Modifier.width(12.dp))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isDownloadingNow) Color(0x3038BDF8) else Color(0x18FFFFFF),
+                            modifier = Modifier
+                                .musicTvFocusable(cornerRadius = 999.dp) {
+                                    if (!isDownloadingNow) {
+                                        MusicPlaybackManager.downloadTrack(
+                                            context = context,
+                                            rawUrl = curTrackUrl,
+                                            title = state.trackTitle,
+                                            artist = state.artist,
+                                            sourceKey = state.session?.sourceKey.orEmpty(),
+                                            vodId = state.session?.vodId.orEmpty(),
+                                            routeName = state.session?.routeName.orEmpty(),
+                                            qualityHint = state.qualityLabel
+                                        )
+                                    }
+                                }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                if (isDownloadingNow) {
+                                    CircularProgressIndicator(
+                                        color = Color(0xFF38BDF8),
+                                        strokeWidth = 1.8.dp,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = "下载歌曲",
+                                        tint = Color(0xFF38BDF8),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = if (isDownloadingNow) "下载中" else "下载",
+                                    color = if (isDownloadingNow) Color(0xFF38BDF8) else Color(0xDDFFFFFF),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
                 }
@@ -4298,6 +4350,29 @@ fun MusicHubScreen(
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }
+                                if (!com.solisreel.android.tv.TvMode.isTv(context)) {
+                                    IconButton(
+                                        onClick = {
+                                            MusicPlaybackManager.downloadTrack(
+                                                context = context,
+                                                rawUrl = ep.url,
+                                                title = ep.name,
+                                                artist = "",
+                                                sourceKey = rowTrack.sourceKey,
+                                                vodId = rowTrack.vodId,
+                                                routeName = activeRoute.name
+                                            )
+                                        },
+                                        modifier = Modifier.size(32.dp).musicTvFocusRing()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = "下载歌曲",
+                                            tint = Color(0xCC38BDF8),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
                                     contentDescription = "播放",
@@ -5208,6 +5283,27 @@ fun MusicHubScreen(
                                                     contentDescription = "加入歌单",
                                                     tint = Color(0xBBF5C463),
                                                     modifier = Modifier.size(17.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    MusicPlaybackManager.downloadTrack(
+                                                        context = context,
+                                                        rawUrl = ep.url,
+                                                        title = ep.name,
+                                                        artist = "",
+                                                        sourceKey = boardCard.sourceId,
+                                                        vodId = boardCard.id,
+                                                        routeName = activeInlineRoute.name
+                                                    )
+                                                },
+                                                modifier = Modifier.size(28.dp).musicTvFocusRing()
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Download,
+                                                    contentDescription = "下载歌曲",
+                                                    tint = Color(0xCC38BDF8),
+                                                    modifier = Modifier.size(16.dp)
                                                 )
                                             }
                                             }
