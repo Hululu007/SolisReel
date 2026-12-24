@@ -302,11 +302,17 @@ class SolisMpvView @JvmOverloads constructor(
         mpv.setOptionString("hwdec-codecs", if (isTvDevice) "all" else "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1")
         mpv.setOptionString("ao", "audiotrack,opensles")
         if (isTvDevice) {
-            // TV 端 GPU/CPU 算力有限：关闭逐帧 HDR 峰值计算并启用轻量色调映射与丢帧保流畅，避免杜比视界/4K 卡顿
+            // TV 端 GPU/CPU 算力有限：轻量缩放/色调映射 + 跳过非参考帧环路滤波 + 丢帧保流畅
+            mpv.setOptionString("scale", "bilinear")
+            mpv.setOptionString("dscale", "bilinear")
+            mpv.setOptionString("cscale", "bilinear")
+            mpv.setOptionString("deband", "no")
+            mpv.setOptionString("interpolation", "no")
             mpv.setOptionString("tone-mapping", "hable")
             mpv.setOptionString("hdr-compute-peak", "no")
             mpv.setOptionString("framedrop", "vo")
             mpv.setOptionString("vd-lavc-fast", "yes")
+            mpv.setOptionString("vd-lavc-skiploopfilter", "nonref")
         } else {
             mpv.setOptionString("tone-mapping", "auto")
             mpv.setOptionString("hdr-compute-peak", "yes")
@@ -450,6 +456,7 @@ class SolisMpvView @JvmOverloads constructor(
         userAgent: String?,
         headers: Map<String, String>,
         preferDvMapping: Boolean = false,
+        preferSwDecode: Boolean = false,
         startPositionMs: Long = 0L
     ) {
         if (destroyed || !initialized || url.isBlank()) return
@@ -472,7 +479,7 @@ class SolisMpvView @JvmOverloads constructor(
         audioCodecName = ""
         isBufferingState = true
         runCatching {
-            val initialMode = if (preferDvMapping && !isTvDevice) "sw" else "hw"
+            val initialMode = if (preferSwDecode || (preferDvMapping && !isTvDevice)) "sw" else "hw"
             decodeMode = initialMode
             mpv.setPropertyString("hwdec", hwdecOptionForMode(initialMode))
             if (!userAgent.isNullOrBlank()) {

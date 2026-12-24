@@ -5704,7 +5704,7 @@ fun Media3PlayerOverlay(
     }
     val preferredEngineMode = remember { PlayerPrefs.getPlayerEngine(context) }
     val isLikelyDolbyVision = remember(session.title, session.routeName, session.currentIndex, resolvedUrl) { val hint = "${session.title} ${session.episodes.getOrNull(session.currentIndex)?.name.orEmpty()} ${session.routeName} ${resolvedUrl.orEmpty()}".lowercase(); hint.contains("dolby") || hint.contains("dovi") || hint.contains("杜比") || Regex("(^|[^a-z0-9])dv([^a-z0-9]|$)").containsMatchIn(hint) }
-    var playerEngine by remember(session.directUrl, session.currentIndex) { mutableStateOf(if (preferredEngineMode == "auto") { if (isLikelyDolbyVision) "mpv" else "exo" } else preferredEngineMode) }
+    var playerEngine by remember(session.directUrl, session.currentIndex) { mutableStateOf(if (preferredEngineMode == "auto") { if (isLikelyDolbyVision && !TvMode.isTv(context)) "mpv" else "exo" } else preferredEngineMode) }
     var autoFallbackUsedForEp by remember(session.directUrl, session.currentIndex) { mutableStateOf(false) }
     var detectedDolbyVisionStream by remember(session.directUrl, session.currentIndex) { mutableStateOf(false) }
     val useMpv = playerEngine == "mpv"
@@ -6202,10 +6202,12 @@ fun Media3PlayerOverlay(
             mpvPendingUa = effectiveUa
             mpvPendingHeaders = headerMap.toMap()
             mpvPendingStartMs = initialResumeMs
+            val isTvPlayer = TvMode.isTv(context)
             val preferDv = isLikelyDolbyVision || detectedDolbyVisionStream
-            mpvDecodeMode = if (preferDv) "sw" else "hw"
+            val preferSwForLiveOnTv = isTvPlayer && session.isLive
+            mpvDecodeMode = if (preferSwForLiveOnTv || (preferDv && !isTvPlayer)) "sw" else "hw"
             mpvLoadNonce += 1
-            mpvViewRef?.loadMediaIfChanged(mpvLoadNonce, finalUrl, effectiveUa, mpvPendingHeaders, preferDvMapping = preferDv, startPositionMs = initialResumeMs)
+            mpvViewRef?.loadMediaIfChanged(mpvLoadNonce, finalUrl, effectiveUa, mpvPendingHeaders, preferDvMapping = preferDv, preferSwDecode = preferSwForLiveOnTv, startPositionMs = initialResumeMs)
         } else if (playErrorMsg == null) {
             val isLocalProxyStream = finalUrl.contains("127.0.0.1") || finalUrl.contains("localhost")
             val dsFactory = DefaultHttpDataSource.Factory().setConnectTimeoutMs(8_000).setReadTimeoutMs(if (isLocalProxyStream) 30_000 else 15_000)
@@ -6732,7 +6734,7 @@ fun Media3PlayerOverlay(
                             view.setSpeed(speed)
                             view.setVolumePercent(loudnessPercent)
                             if (mpvPendingUrl.isNotBlank()) {
-                                view.loadMediaIfChanged(mpvLoadNonce, mpvPendingUrl, mpvPendingUa, mpvPendingHeaders, preferDvMapping = isLikelyDolbyVision || detectedDolbyVisionStream, startPositionMs = mpvPendingStartMs)
+                                view.loadMediaIfChanged(mpvLoadNonce, mpvPendingUrl, mpvPendingUa, mpvPendingHeaders, preferDvMapping = isLikelyDolbyVision || detectedDolbyVisionStream, preferSwDecode = TvMode.isTv(context) && session.isLive, startPositionMs = mpvPendingStartMs)
                             }
                         },
                         onRelease = { view ->
@@ -6795,7 +6797,7 @@ fun Media3PlayerOverlay(
                 }
             }
             LaunchedEffect(exoDetectedDolbyVision, useMpv, preferredEngineMode, resolving, autoFallbackUsedForEp) {
-                if (preferredEngineMode == "auto" && !useMpv && !resolving && !autoFallbackUsedForEp && exoDetectedDolbyVision) {
+                if (preferredEngineMode == "auto" && !TvMode.isTv(context) && !useMpv && !resolving && !autoFallbackUsedForEp && exoDetectedDolbyVision) {
                     detectedDolbyVisionStream = true
                     autoFallbackUsedForEp = true
                     Toast.makeText(context, "检测到杜比视界(DV)视频流，已自动切换 MPV 原色播放", Toast.LENGTH_SHORT).show()
