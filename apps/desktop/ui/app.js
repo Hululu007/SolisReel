@@ -479,6 +479,11 @@ function activateSettingsTab(tabName, recordHistory = false) {
       p.classList.add(fx);
     }
   });
+  if (actualView === 'home') {
+    if (typeof startHomeHeroCarouselTimer === 'function') startHomeHeroCarouselTimer();
+  } else {
+    if (typeof stopHomeHeroCarouselTimer === 'function') stopHomeHeroCarouselTimer();
+  }
   updateGlobalBackBar();
 }
 
@@ -1994,9 +1999,165 @@ function filterBlockedVodItems(items) {
 }
 
 function cleanPosterUrl(raw) { return String(raw || '').split('@')[0].trim(); }
+
+// ---------- 首页顶部沉浸式封面轮播（同步手机端 Hero 轮播） ----------
+const _homeHeroCarousel = {
+  items: [],
+  index: 0,
+  timer: null,
+  paused: false,
+};
+
+function stopHomeHeroCarouselTimer() {
+  if (_homeHeroCarousel.timer) {
+    clearInterval(_homeHeroCarousel.timer);
+    _homeHeroCarousel.timer = null;
+  }
+}
+
+function _applyHomeHeroSlide(idx) {
+  const host = $('home-hero-carousel');
+  if (!host || _homeHeroCarousel.items.length === 0) return;
+  const total = _homeHeroCarousel.items.length;
+  const nextIdx = ((idx % total) + total) % total;
+  _homeHeroCarousel.index = nextIdx;
+  const track = host.querySelector('.hero-carousel-track');
+  if (track) {
+    track.style.transform = `translate3d(-${nextIdx * 100}%, 0, 0)`;
+  }
+  host.querySelectorAll('.hero-carousel-dot').forEach((dot, i) => {
+    dot.classList.toggle('active', i === nextIdx);
+  });
+}
+
+function startHomeHeroCarouselTimer() {
+  stopHomeHeroCarouselTimer();
+  if (_homeHeroCarousel.items.length <= 1 || _homeHeroCarousel.paused) return;
+  if (state.currentView !== 'home' || document.hidden) return;
+  _homeHeroCarousel.timer = setInterval(() => {
+    if (_homeHeroCarousel.paused || state.currentView !== 'home' || document.hidden) return;
+    _applyHomeHeroSlide(_homeHeroCarousel.index + 1);
+  }, 4500);
+}
+
+function renderHomeHeroCarousel(items) {
+  const host = $('home-hero-carousel');
+  if (!host) return;
+  stopHomeHeroCarouselTimer();
+  const inFolder = Array.isArray(state.folderStack) && state.folderStack.length > 0;
+  const heroItems = inFolder
+    ? []
+    : (Array.isArray(items) ? items : [])
+        .filter((it) => {
+          if (!it || !it.vod_name || it.vod_tag === 'folder' || it.action) return false;
+          const vid = String(it.vod_id || '').trim();
+          if (!vid || vid === 'no_data' || /^msearch:/i.test(vid)) return false;
+          return Boolean(String(it.vod_pic || '').trim());
+        })
+        .slice(0, 5);
+
+  _homeHeroCarousel.items = heroItems;
+  _homeHeroCarousel.index = 0;
+
+  if (heroItems.length === 0) {
+    host.classList.add('hidden');
+    host.innerHTML = '';
+    return;
+  }
+
+  host.classList.remove('hidden');
+  const slidesHtml = heroItems.map((it, idx) => {
+    const pic = proxyPosterUrl(it.vod_pic || '');
+    const title = escapeHtml(it.vod_name || '');
+    const remarks = escapeHtml(it.vod_remarks || '');
+    const srcName = escapeHtml(it.source_name || '精选推荐');
+    return `
+      <div class="hero-carousel-slide" data-hero-idx="${idx}">
+        <div class="hero-carousel-bg" style="background-image:url('${escapeHtml(pic)}')"></div>
+        <div class="hero-carousel-scrim"></div>
+        <div class="hero-carousel-inner">
+          <img class="hero-carousel-poster" src="${escapeHtml(pic)}" alt="${title}" loading="${idx === 0 ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer" />
+          <div class="hero-carousel-meta">
+            <div class="hero-carousel-badges">
+              <span class="hero-carousel-tag">影院精选 · ${srcName}</span>
+              ${remarks ? `<span class="hero-carousel-remark">${remarks}</span>` : ''}
+            </div>
+            <div class="hero-carousel-title">${title}</div>
+            <div class="hero-carousel-actions">
+              <button type="button" class="hero-carousel-cta" data-hero-play="${idx}">▶ 马上看</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const dotsHtml = heroItems.length > 1
+    ? `<div class="hero-carousel-dots">${heroItems.map((_, i) => `<button type="button" class="hero-carousel-dot${i === 0 ? ' active' : ''}" data-hero-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join('')}</div>`
+    : '';
+  const navHtml = heroItems.length > 1
+    ? `<button type="button" class="hero-carousel-nav prev" data-hero-nav="-1" aria-label="上一张">‹</button><button type="button" class="hero-carousel-nav next" data-hero-nav="1" aria-label="下一张">›</button>`
+    : '';
+
+  host.innerHTML = `
+    <div class="hero-carousel-viewport">
+      <div class="hero-carousel-track">${slidesHtml}</div>
+      ${navHtml}
+    </div>
+    ${dotsHtml}
+  `;
+
+  if (!host.dataset.heroBound) {
+    host.dataset.heroBound = '1';
+    host.addEventListener('mouseenter', () => {
+      _homeHeroCarousel.paused = true;
+      stopHomeHeroCarouselTimer();
+    });
+    host.addEventListener('mouseleave', () => {
+      _homeHeroCarousel.paused = false;
+      startHomeHeroCarouselTimer();
+    });
+    host.addEventListener('click', (ev) => {
+      const target = ev.target;
+      if (!target || !target.closest) return;
+      const navBtn = target.closest('[data-hero-nav]');
+      if (navBtn) {
+        ev.stopPropagation();
+        _applyHomeHeroSlide(_homeHeroCarousel.index + Number(navBtn.dataset.heroNav || 1));
+        startHomeHeroCarouselTimer();
+        return;
+      }
+      const dotBtn = target.closest('[data-hero-dot]');
+      if (dotBtn) {
+        ev.stopPropagation();
+        _applyHomeHeroSlide(Number(dotBtn.dataset.heroDot || 0));
+        startHomeHeroCarouselTimer();
+        return;
+      }
+      const slideEl = target.closest('[data-hero-idx], [data-hero-play]');
+      if (slideEl) {
+        const idx = Number(slideEl.dataset.heroPlay ?? slideEl.dataset.heroIdx ?? -1);
+        const item = _homeHeroCarousel.items[idx];
+        if (item) {
+          openVodDetail(item.source_id, item.vod_id, item);
+        }
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopHomeHeroCarouselTimer();
+      else startHomeHeroCarouselTimer();
+    });
+  }
+
+  startHomeHeroCarouselTimer();
+}
+
 function renderPosterGrid(container, items, emptyText = '暂无内容', append = false) {
   if (!append) container.innerHTML = '';
   const visibleItems = filterBlockedVodItems(items);
+  if (container && container.id === 'home-poster-grid' && !append) {
+    renderHomeHeroCarousel(visibleItems || []);
+  }
   if (!visibleItems || visibleItems.length === 0) {
     if (!append) container.innerHTML = `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
     return;

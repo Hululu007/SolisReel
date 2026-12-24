@@ -6431,3 +6431,185 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
 .live-pill-popover.hidden {
   display: none !important;
 }
+
+/* === 首页沉浸式封面轮播大卡（同步手机端 Hero 轮播） === */
+.home-hero-carousel {
+  margin: 4px 0 18px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.home-hero-carousel.hidden {
+  display: none !important;
+}
+.hero-carousel-viewport {
+  position: relative;
+  width: 100%;
+  height: 248px;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+  background: var(--bg-card, rgba(17, 24, 39, 0.85));
+}
+.hero-carousel-track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.hero-carousel-slide {
+  position: relative;
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  overflow: hidden;
+}
+.hero-carousel-bg {
+  position: absolute;
+  inset: -16px;
+  background-size: cover;
+  background-position: center 25%;
+  filter: blur(18px) saturate(1.2);
+  transform: scale(1.06);
+  opacity: 0.72;
+  pointer-events: none;
+}
+.hero-carousel-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(95deg, rgba(6, 10, 18, 0.86) 0%, rgba(6, 10, 18, 0.54) 55%, rgba(6, 10, 18, 0.78) 100%),
+              linear-gradient(180deg, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.72) 100%);
+  pointer-events: none;
+}
+.hero-carousel-inner {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 20px 56px;
+}
+.hero-carousel-poster {
+  width: 146px;
+  height: 206px;
+  object-fit: cover;
+  border-radius: 14px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+.hero-carousel-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hero-carousel-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hero-carousel-tag {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.hero-carousel-remark {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fef08a;
+  background: rgba(250, 204, 21, 0.18);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+}
+.hero-carousel-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+.hero-carousel-actions {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hero-carousel-cta {
+  border: none;
+  border-radius: 999px;
+  padding: 9px 22px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #111827;
+  background: linear-gradient(135deg, var(--accent-gold, #f59e0b), #fbbf24);
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(245, 158, 11, 0.32);
+  transition: transform 150ms ease, filter 150ms ease;
+}
+.hero-carousel-cta:hover {
+  transform: translateY(-1px) scale(1.03);
+  filter: brightness(1.06);
+}
+.hero-carousel-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.56);
+  color: #ffffff;
+  font-size: 22px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 180ms ease, background 150ms ease;
+}
+.hero-carousel-viewport:hover .hero-carousel-nav {
+  opacity: 1;
+}
+.hero-carousel-nav:hover {
+  background: rgba(15, 23, 42, 0.86);
+}
+.hero-carousel-nav.prev { left: 12px; }
+.hero-carousel-nav.next { right: 12px; }
+.hero-carousel-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.hero-carousel-dot {
+  border: none;
+  padding: 0;
+  height: 6px;
+  width: 6px;
+  border-radius: 999px;
+  background: var(--text-muted, rgba(148, 163, 184, 0.45));
+  cursor: pointer;
+  transition: width 220ms ease, background-color 220ms ease;
+}
+.hero-carousel-dot.active {
+  width: 22px;
+  background: var(--accent-gold, #f59e0b);
+}
