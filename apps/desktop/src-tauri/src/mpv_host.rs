@@ -98,6 +98,7 @@ type FnMpvGetProperty =
     unsafe extern "C" fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
 type FnMpvGetPropertyString = unsafe extern "C" fn(*mut MpvHandle, *const c_char) -> *mut c_char;
 type FnMpvCommand = unsafe extern "C" fn(*mut MpvHandle, *mut *const c_char) -> c_int;
+type FnMpvCommandAsync = unsafe extern "C" fn(*mut MpvHandle, u64, *mut *const c_char) -> c_int;
 type FnMpvWaitEvent = unsafe extern "C" fn(*mut MpvHandle, c_double) -> *mut MpvEvent;
 type FnMpvFree = unsafe extern "C" fn(*mut c_void);
 
@@ -130,6 +131,7 @@ struct MpvApi {
     get_property: FnMpvGetProperty,
     get_property_string: FnMpvGetPropertyString,
     command: FnMpvCommand,
+    command_async: Option<FnMpvCommandAsync>,
     wait_event: FnMpvWaitEvent,
     free: FnMpvFree,
 }
@@ -150,6 +152,10 @@ impl MpvApi {
         let get_property_string: Symbol<FnMpvGetPropertyString> =
             lib.get(b"mpv_get_property_string\0")?;
         let command: Symbol<FnMpvCommand> = lib.get(b"mpv_command\0")?;
+        let command_async: Option<FnMpvCommandAsync> = lib
+            .get::<FnMpvCommandAsync>(b"mpv_command_async\0")
+            .ok()
+            .map(|s| *s);
         let wait_event: Symbol<FnMpvWaitEvent> = lib.get(b"mpv_wait_event\0")?;
         let free: Symbol<FnMpvFree> = lib.get(b"mpv_free\0")?;
 
@@ -163,6 +169,7 @@ impl MpvApi {
             get_property: *get_property,
             get_property_string: *get_property_string,
             command: *command,
+            command_async,
             wait_event: *wait_event,
             free: *free,
             _lib: lib,
@@ -461,6 +468,24 @@ impl RawMpvInstance {
         let rc = unsafe { (self.api.command)(self.handle, ptrs.as_mut_ptr()) };
         if rc < 0 {
             Err(anyhow!("mpv_command {:?} 失败，错误码: {}", args.first(), rc))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn run_command_async(&self, args: &[&str]) -> Result<()> {
+        let Some(cmd_async) = self.api.command_async else {
+            return self.run_command(args);
+        };
+        let cstrings: Vec<CString> = args
+            .iter()
+            .map(|a| CString::new(*a).unwrap_or_else(|_| CString::new("").unwrap()))
+            .collect();
+        let mut ptrs: Vec<*const c_char> = cstrings.iter().map(|c| c.as_ptr()).collect();
+        ptrs.push(std::ptr::null());
+        let rc = unsafe { cmd_async(self.handle, 0, ptrs.as_mut_ptr()) };
+        if rc < 0 {
+            Err(anyhow!("mpv_command_async {:?} 失败，错误码: {}", args.first(), rc))
         } else {
             Ok(())
         }
@@ -1278,6 +1303,7 @@ impl MpvHost {
             inst.set_prop_str("demuxer-lavf-probesize", "524288");
             inst.set_prop_str("demuxer-lavf-analyzeduration", "0.8");
             inst.set_prop_str("cache-pause-wait", "0.5");
+            inst.set_prop_str("network-timeout", "8");
             // 央视/地方台 HLS 与 FLV 直播流常含非对齐/隔行/动态码率切换，D3D11VA auto-copy 易出现纯绿屏或顶部彩色花屏；
             // 直播流统一切换为纯软解（1080p CPU 占用极低且 100% 稳定），点播 4K 仍保留硬件解码。
             inst.set_prop_str("hwdec", "no");
@@ -1285,6 +1311,7 @@ impl MpvHost {
             inst.set_prop_str("demuxer-lavf-probesize", "2097152");
             inst.set_prop_str("demuxer-lavf-analyzeduration", "1.5");
             inst.set_prop_str("cache-pause-wait", "2.0");
+            inst.set_prop_str("network-timeout", "15");
             // 嵌入式 --wid 渲染下将 auto-safe 自动升级为 auto-copy，避免 D3D11VA 零拷贝导致 4K/10-bit 有声音无画面
             let effective_hwdec = match settings.hwdec.as_str() {
                 "no" => "no",
@@ -1315,7 +1342,7 @@ impl MpvHost {
         if let Some(audio) = audio_url.map(str::trim).filter(|s| !s.is_empty()) {
             let _ = inst.run_command(&["change-list", "audio-files", "append", audio]);
         }
-        inst.run_command(&["loadfile", url, "replace"])?;
+        inst.run_command_async(&["loadfile", url, "replace"])?;
         inst.set_prop_flag("pause", false);
         if settings.prevent_sleep {
             set_windows_prevent_sleep(true);
@@ -1328,7 +1355,7 @@ impl MpvHost {
         if let Some(inst) = guard.instance.as_ref() {
             inst.playing_flag.store(false, Ordering::Relaxed);
             inst.eof_flag.store(false, Ordering::Relaxed);
-            let _ = inst.run_command(&["stop"]);
+            let _ = inst.run_command_async(&["stop"]);
         }
         set_windows_prevent_sleep(false);
     }
@@ -1566,7 +1593,14 @@ impl MpvHost {
     }
 
     pub fn read_telemetry(&self, speed_mbps: f64, prefetch_hits: u64, relay_active: bool) -> PlayerTelemetry {
-        let guard = self.inner.lock().unwrap();
+        let Ok(guard) = self.inner.try_lock() else {
+            return PlayerTelemetry {
+                speed_mbps,
+                prefetch_hits,
+                relay_active,
+                ..Default::default()
+            };
+        };
         let mut t = PlayerTelemetry {
             interpolation_240hz: guard.settings.interpolation_240hz,
             hwdec: guard.settings.hwdec.clone(),
