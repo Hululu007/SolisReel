@@ -2156,7 +2156,7 @@ pub async fn fetch_home_bundle(client: &Client, source: &SourceSite, page: u32) 
     let body = client
         .get(&req_url)
         .header("User-Agent", TVBOX_USER_AGENT)
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(15))
         .send()
         .await?
         .text()
@@ -2225,7 +2225,7 @@ pub async fn fetch_category(
     let body = client
         .get(&req_url)
         .header("User-Agent", TVBOX_USER_AGENT)
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(15))
         .send()
         .await?
         .text()
@@ -2259,7 +2259,7 @@ let req_url = build_cms_url(source, &[("ac", "detail"), ("ids", vod_id)])?;
     let body = client
         .get(&req_url)
         .header("User-Agent", TVBOX_USER_AGENT)
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(15))
         .send()
         .await?
         .text()

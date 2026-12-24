@@ -2543,6 +2543,75 @@ private fun parseMusicListFromAny(raw: Any?, sourceId: String): List<MusicTrackC
     return out
 }
 
+private val TV_MUSIC_KEYBOARD_KEYS = listOf(
+    "A", "B", "C", "D", "E", "F", "G", "H", "I",
+    "J", "K", "L", "M", "N", "O", "P", "Q", "R",
+    "S", "T", "U", "V", "W", "X", "Y", "Z", "0",
+    "1", "2", "3", "4", "5", "6", "7", "8", "9"
+)
+
+private suspend fun fetchMusicPinyinSuggestions(rawKey: String): List<String> = withContext(Dispatchers.IO) {
+    val q = rawKey.trim()
+    if (q.isEmpty()) return@withContext emptyList()
+    val out = LinkedHashSet<String>()
+    // 1. 酷狗音乐搜索联想（原生支持歌名/歌手拼音首字母模糊联想，如 zjl -> 周杰伦、qhc -> 青花瓷）
+    runCatching {
+        val enc = java.net.URLEncoder.encode(q, "UTF-8")
+        val conn = (java.net.URL("https://searchtip.kugou.com/getSearchTip?MusicTipCount=12&keyword=$enc").openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 3500
+            readTimeout = 3500
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
+        }
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val obj = JSONObject(body)
+        val dataArr = obj.optJSONArray("data")
+        if (dataArr != null) {
+            for (i in 0 until dataArr.length()) {
+                val grp = dataArr.optJSONObject(i) ?: continue
+                val recs = grp.optJSONArray("RecordDatas") ?: continue
+                for (j in 0 until recs.length()) {
+                    val hint = recs.optJSONObject(j)?.optString("HintInfo")?.trim().orEmpty()
+                    if (hint.isNotBlank()) out.add(hint)
+                    if (out.size >= 14) break
+                }
+                if (out.size >= 14) break
+            }
+        }
+    }
+    // 2. QQ 音乐 SmartBox 兜底（补充歌手与热门歌名联想）
+    if (out.size < 6) {
+        runCatching {
+            val enc = java.net.URLEncoder.encode(q, "UTF-8")
+            val conn = (java.net.URL("https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=$enc&format=json").openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 3500
+                readTimeout = 3500
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36")
+                setRequestProperty("Referer", "https://y.qq.com/")
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val data = JSONObject(body).optJSONObject("data")
+            listOf("singer", "song").forEach { key ->
+                val list = data?.optJSONObject(key)?.optJSONArray("itemlist")
+                if (list != null) {
+                    for (i in 0 until list.length()) {
+                        val item = list.optJSONObject(i) ?: continue
+                        val name = item.optString("name").trim()
+                        val singer = item.optString("singer").trim()
+                        val label = if (key == "song" && singer.isNotBlank()) "$name $singer" else name
+                        if (label.isNotBlank()) out.add(label)
+                        if (out.size >= 14) break
+                    }
+                }
+            }
+        }
+    }
+    out.toList()
+}
+
 private const val MUSIC_TRACK_PAGE_SIZE = 100
 
 @Composable
@@ -3379,37 +3448,179 @@ fun MusicHubScreen(
                     }
                 }
                 } else {
-                    Text(
-                        text = "遥控器选择下方音源与热门歌手一键搜索",
-                        color = mt.textSecondary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                }
-                if (musicSources.isNotEmpty()) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    // TV 端遥控器首字母模糊搜索键盘（A-Z / 0-9 + 音乐拼音首字母联想）
+                    var tvMusicSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+                    var tvMusicSuggestLoading by remember { mutableStateOf(false) }
+                    LaunchedEffect(searchQuery) {
+                        val q = searchQuery.trim()
+                        if (q.isEmpty()) {
+                            tvMusicSuggestions = emptyList()
+                            tvMusicSuggestLoading = false
+                        } else {
+                            tvMusicSuggestLoading = true
+                            kotlinx.coroutines.delay(220L)
+                            tvMusicSuggestions = fetchMusicPinyinSuggestions(q)
+                            tvMusicSuggestLoading = false
+                        }
+                    }
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 6.dp)
+                            .padding(bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(musicSources) { src ->
-                            val active = src.id == selectedSourceId
+                        // 顶部输入回显 + 退格 / 清空 / 搜歌按钮
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (active) mt.accent else mt.surfaceSubtle,
-                                modifier = Modifier.musicTvFocusable {
-                                    selectedSourceId = src.id
-                                    if (searchQuery.isNotBlank()) doSearch()
-                                }
+                                shape = RoundedCornerShape(12.dp),
+                                color = mt.surfaceSubtle,
+                                border = BorderStroke(1.dp, mt.accent.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp)
                             ) {
-                                Text(
-                                    text = src.name,
-                                    color = if (active) mt.onAccent else mt.textPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = mt.accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = searchQuery.ifBlank { "遥控器点选首字母模糊搜索（如 ZJL → 周杰伦）" },
+                                        color = if (searchQuery.isBlank()) mt.textMuted else mt.textPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (searchQuery.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = mt.surfaceSubtle,
+                                border = BorderStroke(1.dp, mt.borderSubtle),
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .musicTvFocusable(cornerRadius = 10.dp) {
+                                        if (searchQuery.isNotEmpty()) {
+                                            searchQuery = searchQuery.dropLast(1)
+                                        }
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                    Text("退格", color = mt.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = mt.surfaceSubtle,
+                                border = BorderStroke(1.dp, mt.borderSubtle),
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .musicTvFocusable(cornerRadius = 10.dp) {
+                                        searchQuery = ""
+                                        activeArtist = ""
+                                        tvMusicSuggestions = emptyList()
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                    Text("清空", color = mt.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = mt.accent,
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .musicTvFocusable(cornerRadius = 10.dp) {
+                                        activeArtist = ""
+                                        doSearch()
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    Text("搜歌", color = mt.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        // A-Z / 0-9 四行九列紧凑遥控键盘
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TV_MUSIC_KEYBOARD_KEYS.chunked(9).forEach { rowKeys ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    rowKeys.forEach { keyChar ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = mt.surfaceSubtle,
+                                            border = BorderStroke(0.8.dp, mt.borderSubtle),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(32.dp)
+                                                .musicTvFocusable(cornerRadius = 8.dp) {
+                                                    searchQuery = (searchQuery + keyChar).take(24)
+                                                }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                                Text(
+                                                    text = keyChar,
+                                                    color = mt.textPrimary,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 实时首字母拼音联想结果胶囊（选中即直接搜歌）
+                        if (tvMusicSuggestLoading) {
+                            Text(
+                                text = "正在联想歌名与歌手...",
+                                color = mt.textMuted,
+                                fontSize = 11.sp
+                            )
+                        } else if (tvMusicSuggestions.isNotEmpty()) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(tvMusicSuggestions) { sug ->
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = mt.accent.copy(alpha = 0.20f),
+                                        border = BorderStroke(0.8.dp, mt.accent.copy(alpha = 0.50f)),
+                                        modifier = Modifier.musicTvFocusable(cornerRadius = 999.dp) {
+                                            activeArtist = ""
+                                            searchQuery = sug
+                                            doSearch(sug)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = sug,
+                                            color = mt.textPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -3440,25 +3651,123 @@ fun MusicHubScreen(
                         }
                     }
                 }
-                if (loading) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = mt.accent)
-                    }
-                } else if (tracks.isEmpty()) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = statusMsg ?: "输入歌名/歌手，或点击上方热门歌手快速搜索",
-                            color = mt.textMuted,
-                            fontSize = 13.sp,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 148.dp)
+                val isTvMusicLayout = com.solisreel.android.tv.TvMode.isTv(context)
+                if (!isTvMusicLayout && musicSources.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
                     ) {
+                        items(musicSources) { src ->
+                            val active = src.id == selectedSourceId
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (active) mt.accent else mt.surfaceSubtle,
+                                modifier = Modifier.musicTvFocusable {
+                                    selectedSourceId = src.id
+                                    if (searchQuery.isNotBlank()) doSearch()
+                                }
+                            ) {
+                                Text(
+                                    text = src.name,
+                                    color = if (active) mt.onAccent else mt.textPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                // 音乐搜索结果区：TV 端左侧竖排线路栏 + 右侧结果列表；手机端保持原布局不变
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (isTvMusicLayout) 10.dp else 0.dp)
+                ) {
+                    if (isTvMusicLayout && musicSources.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = mt.surfaceSubtle,
+                            border = BorderStroke(0.8.dp, mt.borderSubtle),
+                            modifier = Modifier
+                                .width(136.dp)
+                                .fillMaxHeight()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "音乐线路",
+                                    color = mt.textMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    contentPadding = PaddingValues(bottom = 128.dp)
+                                ) {
+                                    items(musicSources, key = { it.id }) { src ->
+                                        val active = src.id == selectedSourceId
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (active) mt.accent else mt.surfaceCard,
+                                            border = if (active) null else BorderStroke(0.8.dp, mt.borderSubtle),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .musicTvFocusable(cornerRadius = 10.dp) {
+                                                    selectedSourceId = src.id
+                                                    if (searchQuery.isNotBlank()) doSearch()
+                                                }
+                                        ) {
+                                            Text(
+                                                text = src.name,
+                                                color = if (active) mt.onAccent else mt.textPrimary,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        if (loading) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = mt.accent)
+                            }
+                        } else if (tracks.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = statusMsg ?: "输入歌名/歌手，或点击上方热门歌手快速搜索",
+                                    color = mt.textMuted,
+                                    fontSize = 13.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(bottom = 148.dp)
+                            ) {
                         itemsIndexed(tracks) { idx, card ->
                             val busy = openingTrackId == card.id
                             Surface(
@@ -3528,6 +3837,8 @@ fun MusicHubScreen(
                                         Icon(Icons.Rounded.PlayArrow, contentDescription = "播放", tint = mt.accent, modifier = Modifier.size(22.dp))
                                     }
                                 }
+                            }
+                        }
                             }
                         }
                     }

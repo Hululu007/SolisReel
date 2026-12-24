@@ -343,7 +343,7 @@ fun TvSearchScreen(
         // ========== 左栏：影视仓风格 26 字母 + 数字遥控软键盘 ==========
         Surface(
             modifier = Modifier
-                .weight(0.32f)
+                .weight(0.29f)
                 .fillMaxHeight(),
             shape = RoundedCornerShape(16.dp),
             color = Color(0xFF0C1722).copy(alpha = 0.92f),
@@ -502,7 +502,7 @@ fun TvSearchScreen(
         // ========== 中栏：实时拼音首字母联想词 / 搜索历史 / 热门片名 ==========
         Surface(
             modifier = Modifier
-                .weight(0.24f)
+                .weight(0.20f)
                 .fillMaxHeight(),
             shape = RoundedCornerShape(16.dp),
             color = Color(0xFF0C1722).copy(alpha = 0.88f),
@@ -568,7 +568,7 @@ fun TvSearchScreen(
         // ========== 右栏：全源搜索结果海报墙 ==========
         Surface(
             modifier = Modifier
-                .weight(0.44f)
+                .weight(0.51f)
                 .fillMaxHeight(),
             shape = RoundedCornerShape(16.dp),
             color = Color(0xFF0C1722).copy(alpha = 0.85f),
@@ -606,51 +606,92 @@ fun TvSearchScreen(
                     }
                 }
 
-                // 命中源筛选条
-                if (sourceCounts.size > 1) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
-                            TvKeyButton(
-                                label = "全部 (${results.size})",
-                                accent = selectedSourceFilter == null,
-                                modifier = Modifier.height(30.dp),
-                                onClick = { onSelectSourceFilter(null) }
-                            )
-                        }
-                        items(sourceCounts.take(12)) { (srcName, cnt) ->
-                            TvKeyButton(
-                                label = "$srcName ($cnt)",
-                                accent = selectedSourceFilter == srcName,
-                                modifier = Modifier.height(30.dp),
-                                onClick = { onSelectSourceFilter(if (selectedSourceFilter == srcName) null else srcName) }
-                            )
+                // 搜索结果区：左侧竖排线路栏 + 右侧海报结果网格
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (sourceCounts.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier
+                                .width(126.dp)
+                                .fillMaxHeight(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF09131D).copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "命中线路 (${sourceCounts.size})",
+                                    color = Color(0xFF8CA6B8),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    item {
+                                        TvKeyButton(
+                                            label = "全部 (${results.size})",
+                                            accent = selectedSourceFilter == null,
+                                            modifier = Modifier.fillMaxWidth().height(34.dp),
+                                            onClick = { onSelectSourceFilter(null) }
+                                        )
+                                    }
+                                    items(sourceCounts, key = { it.key }) { (srcName, cnt) ->
+                                        TvKeyButton(
+                                            label = "$srcName ($cnt)",
+                                            accent = selectedSourceFilter == srcName,
+                                            modifier = Modifier.fillMaxWidth().height(34.dp),
+                                            onClick = { onSelectSourceFilter(if (selectedSourceFilter == srcName) null else srcName) }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
-                }
 
-                if (filteredResults.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (isSearching) "正在并发检索可用线路..." else "用遥控器选左侧首字母（例如 MSJ → 牧神记）\n再右移选择联想片名即可秒搜",
-                            color = Color(0xFF8CA6B8),
-                            fontSize = 14.sp,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 22.sp
-                        )
-                    }
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
                     ) {
-                        items(filteredResults, key = { "${it.sourceKey}:${it.id}:${it.title}" }) { item ->
-                            TvSearchPosterCard(
-                                item = item,
-                                onClick = { onOpenResult(item) }
-                            )
+                        if (filteredResults.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (isSearching) "正在并发检索可用线路..." else "用遥控器选左侧首字母（例如 MSJ → 牧神记）\n再右移选择联想片名即可秒搜",
+                                    color = Color(0xFF8CA6B8),
+                                    fontSize = 14.sp,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 22.sp
+                                )
+                            }
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(filteredResults, key = { "${it.sourceKey}:${it.id}:${it.title}" }) { item ->
+                                    TvSearchPosterCard(
+                                        item = item,
+                                        onClick = { onOpenResult(item) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

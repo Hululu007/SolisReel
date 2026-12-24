@@ -396,7 +396,7 @@ impl SpiderRuntimeManager {
                 source,
                 "action",
                 json!({ "action": action_payload }),
-                Some(Duration::from_secs(12)),
+                Some(Duration::from_secs(22)),
             )
             .await?;
         Ok(body)
@@ -408,7 +408,7 @@ impl SpiderRuntimeManager {
                 source,
                 "dialog_reply",
                 payload,
-                Some(Duration::from_secs(15)),
+                Some(Duration::from_secs(22)),
             )
             .await?;
         Ok(body)

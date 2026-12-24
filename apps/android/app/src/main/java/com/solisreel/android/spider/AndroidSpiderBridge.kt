@@ -46,7 +46,7 @@ class AndroidSpiderBridge(private val context: Context) {
         activeInstance = this
                 executor?.execute { runCatching { pickupAndDistributeDriveCredentials() } }
                 
-            executor?.execute { runCatching { ensurePythonRunner() } }
+            // Python runner 按需惰性初始化，避免 TV 盒端启动时并发抢占 CPU/IO 拖慢影视源加载
         acceptThread = Thread({
             while (running.get() && !socket.isClosed) {
                 try {

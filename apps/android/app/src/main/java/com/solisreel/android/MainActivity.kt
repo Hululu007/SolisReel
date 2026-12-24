@@ -379,7 +379,8 @@ data class PlayerSession(
     val poster: String = "",
     val liveCandidates: List<LiveChannel> = emptyList(),
     val liveDefaultUa: String = "",
-    val routes: List<VodRoute> = emptyList()
+    val routes: List<VodRoute> = emptyList(),
+    val liveAllChannels: List<LiveChannel> = emptyList()
 )
 private var solisSafeBootMode: Boolean = false
 
@@ -1229,19 +1230,39 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                             onOpenDetail = { detail -> activeDetail = detail }
                         )
                     2 -> LiveScreen(
-                        onPlayChannel = { channel, backupChannels, globalLiveUa ->
+                        onPlayChannel = { channel, backupChannels, globalLiveUa, allChannels ->
                             val initialHeaders = when {
                                 channel.ua.isNotBlank() -> mapOf("User-Agent" to channel.ua)
                                 globalLiveUa.isNotBlank() -> mapOf("User-Agent" to globalLiveUa)
                                 else -> emptyMap()
                             }
+                            val groupedRoutes = allChannels
+                                .groupBy { it.group.ifBlank { "默认分组" } }
+                                .map { (grpName, chList) ->
+                                    val uniqueEps = chList
+                                        .distinctBy { it.name.trim() }
+                                        .map { ch -> VodEpisode(name = ch.name.trim(), url = ch.url) }
+                                    VodRoute(name = grpName, episodes = uniqueEps)
+                                }
+                                .filter { it.episodes.isNotEmpty() }
+                            val activeGroupName = channel.group.ifBlank { "默认分组" }
+                            val activeRoute = groupedRoutes.firstOrNull { it.name == activeGroupName }
+                                ?: groupedRoutes.firstOrNull()
+                            val activeEpisodes = activeRoute?.episodes
+                                ?: listOf(VodEpisode(channel.name.trim(), channel.url))
+                            val activeIdx = activeEpisodes.indexOfFirst { it.name == channel.name.trim() }.coerceAtLeast(0)
                             activePlayer = PlayerSession(
                                 title = channel.name,
                                 isLive = true,
+                                routeName = activeRoute?.name ?: activeGroupName,
+                                episodes = activeEpisodes,
+                                currentIndex = activeIdx,
                                 directUrl = channel.url,
                                 headers = initialHeaders,
                                 liveCandidates = listOf(channel) + backupChannels,
-                                liveDefaultUa = globalLiveUa
+                                liveDefaultUa = globalLiveUa,
+                                routes = groupedRoutes,
+                                liveAllChannels = allChannels
                             )
                         }
                     )
@@ -1477,24 +1498,84 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                 onSwitchEpisode = { newIndex ->
                     if (newIndex in session.episodes.indices) {
                         val ep = session.episodes[newIndex]
-                        activePlayer = session.copy(
-                            title = "${session.title.substringBefore(" - ")} - ${ep.name}",
-                            currentIndex = newIndex,
-                            directUrl = ep.url
-                        )
+                        if (session.isLive) {
+                            val targetName = ep.name.trim()
+                            val pool = session.liveAllChannels
+                            val primary = pool.firstOrNull {
+                                it.name.trim() == targetName && it.group.ifBlank { "默认分组" } == session.routeName
+                            } ?: pool.firstOrNull { it.name.trim() == targetName }
+                                ?: LiveChannel(name = targetName, url = ep.url, group = session.routeName)
+                            val sameGrp = pool.filter {
+                                it !== primary && it.name.trim() == targetName &&
+                                    it.group == primary.group && (it.url != primary.url || it.ua != primary.ua)
+                            }
+                            val otherGrp = pool.filter {
+                                it !== primary && it.name.trim() == targetName &&
+                                    it.group != primary.group && (it.url != primary.url || it.ua != primary.ua)
+                            }
+                            val hdrs = when {
+                                primary.ua.isNotBlank() -> mapOf("User-Agent" to primary.ua)
+                                session.liveDefaultUa.isNotBlank() -> mapOf("User-Agent" to session.liveDefaultUa)
+                                else -> emptyMap()
+                            }
+                            activePlayer = session.copy(
+                                title = primary.name,
+                                currentIndex = newIndex,
+                                directUrl = primary.url,
+                                headers = hdrs,
+                                liveCandidates = listOf(primary) + sameGrp + otherGrp
+                            )
+                        } else {
+                            activePlayer = session.copy(
+                                title = "${session.title.substringBefore(" - ")} - ${ep.name}",
+                                currentIndex = newIndex,
+                                directUrl = ep.url
+                            )
+                        }
                     }
                 },
                 onSwitchRoute = { newRoute, epIdx ->
                     val safeIdx = epIdx.coerceIn(0, (newRoute.episodes.size - 1).coerceAtLeast(0))
                     val ep = newRoute.episodes.getOrNull(safeIdx)
                     if (ep != null) {
-                        activePlayer = session.copy(
-                            title = "${session.title.substringBefore(" - ")} - ${ep.name}",
-                            routeName = newRoute.name,
-                            episodes = newRoute.episodes,
-                            currentIndex = safeIdx,
-                            directUrl = ep.url
-                        )
+                        if (session.isLive) {
+                            val targetName = ep.name.trim()
+                            val pool = session.liveAllChannels
+                            val primary = pool.firstOrNull {
+                                it.name.trim() == targetName && it.group.ifBlank { "默认分组" } == newRoute.name
+                            } ?: pool.firstOrNull { it.name.trim() == targetName }
+                                ?: LiveChannel(name = targetName, url = ep.url, group = newRoute.name)
+                            val sameGrp = pool.filter {
+                                it !== primary && it.name.trim() == targetName &&
+                                    it.group == primary.group && (it.url != primary.url || it.ua != primary.ua)
+                            }
+                            val otherGrp = pool.filter {
+                                it !== primary && it.name.trim() == targetName &&
+                                    it.group != primary.group && (it.url != primary.url || it.ua != primary.ua)
+                            }
+                            val hdrs = when {
+                                primary.ua.isNotBlank() -> mapOf("User-Agent" to primary.ua)
+                                session.liveDefaultUa.isNotBlank() -> mapOf("User-Agent" to session.liveDefaultUa)
+                                else -> emptyMap()
+                            }
+                            activePlayer = session.copy(
+                                title = primary.name,
+                                routeName = newRoute.name,
+                                episodes = newRoute.episodes,
+                                currentIndex = safeIdx,
+                                directUrl = primary.url,
+                                headers = hdrs,
+                                liveCandidates = listOf(primary) + sameGrp + otherGrp
+                            )
+                        } else {
+                            activePlayer = session.copy(
+                                title = "${session.title.substringBefore(" - ")} - ${ep.name}",
+                                routeName = newRoute.name,
+                                episodes = newRoute.episodes,
+                                currentIndex = safeIdx,
+                                directUrl = ep.url
+                            )
+                        }
                     }
                 },
                 allowAutoMusicSwitch = !forceVideoForNextSession,
@@ -1691,7 +1772,7 @@ fun HomeScreen(
     var currentPage by remember { mutableStateOf(1) }
     var loadingMore by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
-    val gridState = rememberLazyGridState(); LaunchedEffect(sources.size) { if (!hasWarmedUpTopSpiders && sources.isNotEmpty()) { hasWarmedUpTopSpiders = true; withContext(Dispatchers.IO) { kotlinx.coroutines.delay(2000L); val skipKeywords = listOf("配置", "设置", "中心", "直播", "推送", "片单", "预告"); val preferredKeywords = listOf("玩偶", "花卷", "观影", "Wogg"); val candidates = sources.filter { s -> (s.type == "spider_jar" || s.type.contains("jar", ignoreCase = true)) && s.key != selectedSourceKey && skipKeywords.none { s.name.contains(it, ignoreCase = true) } }.sortedByDescending { s -> preferredKeywords.any { s.name.contains(it, ignoreCase = true) } }.take(3); for (s in candidates) { runCatching { SolisNative.call("cms_home", JSONObject().apply { put("source_id", s.key); put("sourceKey", s.key) }) } } } } }
+    val gridState = rememberLazyGridState(); LaunchedEffect(sources.size) { if (!TvMode.isTv(context) && !hasWarmedUpTopSpiders && sources.isNotEmpty()) { hasWarmedUpTopSpiders = true; withContext(Dispatchers.IO) { kotlinx.coroutines.delay(2000L); val skipKeywords = listOf("配置", "设置", "中心", "直播", "推送", "片单", "预告"); val preferredKeywords = listOf("玩偶", "花卷", "观影", "Wogg"); val candidates = sources.filter { s -> (s.type == "spider_jar" || s.type.contains("jar", ignoreCase = true)) && s.key != selectedSourceKey && skipKeywords.none { s.name.contains(it, ignoreCase = true) } }.sortedByDescending { s -> preferredKeywords.any { s.name.contains(it, ignoreCase = true) } }.take(3); for (s in candidates) { runCatching { SolisNative.call("cms_home", JSONObject().apply { put("source_id", s.key); put("sourceKey", s.key) }) } } } } }
     
     LaunchedEffect(Unit) {
         val loaded = loadVodSources()
@@ -3381,7 +3462,7 @@ Text("全网聚合搜索")
 
 @Composable
 fun LiveScreen(
-    onPlayChannel: (LiveChannel, List<LiveChannel>, String) -> Unit
+    onPlayChannel: (LiveChannel, List<LiveChannel>, String, List<LiveChannel>) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -3661,7 +3742,7 @@ fun LiveScreen(
                                 it !== channel && it.name.trim() == targetName &&
                                     it.group != channel.group && (it.url != channel.url || it.ua != channel.ua)
                             }
-                            onPlayChannel(channel, sameGroupBackups + otherGroupBackups, globalLiveUa)
+                            onPlayChannel(channel, sameGroupBackups + otherGroupBackups, globalLiveUa, channels)
                         }
                 ) {
                     Row(
@@ -5835,6 +5916,14 @@ fun Media3PlayerOverlay(
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 isBuffering = false; val pos = exoPlayer.currentPosition.coerceAtLeast(currentPosMs); val isNetIo = error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE; if (isNetIo && pos > 2000L && autoRecoverCount < 3) { autoRecoverCount += 1; val targetPos = when (autoRecoverCount) { 1 -> if (lastRecoverPosMs >= 0L && kotlin.math.abs(pos - lastRecoverPosMs) < 3000L) pos + 2500L else pos; 2 -> pos + 2500L; else -> pos + 5000L }; val dur = exoPlayer.duration; val safeTarget = if (dur > 0L) targetPos.coerceAtMost((dur - 1000L).coerceAtLeast(0L)) else targetPos; lastRecoverPosMs = pos; lastRecoverResetPosMs = safeTarget; exoPlayer.seekTo(safeTarget); exoPlayer.prepare(); exoPlayer.play(); Toast.makeText(context, "网络波动，自动续接播放 (${autoRecoverCount}/3)", Toast.LENGTH_SHORT).show(); return }; var cause: Throwable? = error.cause; var httpCode: Int? = null; while (cause != null) { if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) { httpCode = cause.responseCode; break }; cause = cause.cause }
+                if (session.isLive && !useMpv && !autoFallbackUsedForEp && preferredEngineMode == "auto") {
+                    autoFallbackUsedForEp = true
+                    playErrorMsg = null
+                    isBuffering = true
+                    Toast.makeText(context, "Exo 内核不兼容该直播流，自动切换 MPV 内核播放", Toast.LENGTH_SHORT).show()
+                    switchPlayerEngine("mpv")
+                    return
+                }
                 if (session.isLive && liveNextIndexAfterProbe < liveCandidates.size) {
                     val nextIdx = liveNextIndexAfterProbe
                     liveAttemptIndex = nextIdx
@@ -5859,8 +5948,16 @@ fun Media3PlayerOverlay(
         var forcedMimeType: String? = null
         var probedWebPageLive = false
         var finalUrl = if (session.isLive) {
-            val probed = withContext(Dispatchers.IO) {
-                probeFirstWorkingLiveCandidate(liveCandidates, liveAttemptIndex)
+            val singleCandidateDirect = liveCandidates.size == 1 && liveAttemptIndex == 0 &&
+                !liveCandidates[0].url.startsWith("webview://", ignoreCase = true) &&
+                !liveCandidates[0].url.startsWith("video://", ignoreCase = true) &&
+                !liveCandidates[0].url.contains("ottiptv.cc", ignoreCase = true)
+            val probed = if (singleCandidateDirect) {
+                Triple(0, liveCandidates[0], true)
+            } else {
+                withContext(Dispatchers.IO) {
+                    probeFirstWorkingLiveCandidate(liveCandidates, liveAttemptIndex)
+                }
             }
             if (probed != null) {
                 val (matchedIdx, candidate, foundWorking) = probed
@@ -6029,11 +6126,22 @@ fun Media3PlayerOverlay(
             trimmedUrl.startsWith("rtmp://", ignoreCase = true) ||
             trimmedUrl.startsWith("mms://", ignoreCase = true) ||
             trimmedUrl.startsWith("mmsh://", ignoreCase = true)
+        val lowerTrimmedLive = trimmedUrl.lowercase()
         val requiresMpvProtocol = trimmedUrl.startsWith("rtmp://", ignoreCase = true) ||
             trimmedUrl.startsWith("mms://", ignoreCase = true) ||
-            trimmedUrl.startsWith("mmsh://", ignoreCase = true)
+            trimmedUrl.startsWith("mmsh://", ignoreCase = true) ||
+            (session.isLive && preferredEngineMode == "auto" && (
+                trimmedUrl.startsWith("rtsp://", ignoreCase = true) ||
+                lowerTrimmedLive.substringBefore('?').endsWith(".flv") ||
+                lowerTrimmedLive.contains("/rtp/") ||
+                lowerTrimmedLive.contains("/udp/") ||
+                lowerTrimmedLive.contains("/udpxy/") ||
+                lowerTrimmedLive.contains("flv.huya.com") ||
+                lowerTrimmedLive.contains("douyucdn") ||
+                lowerTrimmedLive.contains("flv-web.yy.com")
+            ))
         if (hasValidScheme && requiresMpvProtocol && !useMpv) {
-            Toast.makeText(context, "检测到 ${trimmedUrl.substringBefore("://").uppercase()} 直播流，自动切换 MPV 内核播放", Toast.LENGTH_SHORT).show()
+            autoFallbackUsedForEp = true
             switchPlayerEngine("mpv")
             return@LaunchedEffect
         }
@@ -6267,7 +6375,12 @@ fun Media3PlayerOverlay(
                         true
                     }
                     Key.DirectionLeft, Key.DirectionRight -> {
-                        if (!session.isLive) {
+                        if (session.isLive && session.episodes.size > 1) {
+                            val dir = if (ev.key == Key.DirectionRight) 1 else -1
+                            val nextIdx = (session.currentIndex + dir + session.episodes.size) % session.episodes.size
+                            onSwitchEpisode(nextIdx)
+                            true
+                        } else if (!session.isLive) {
                             val dir = if (ev.key == Key.DirectionRight) 1 else -1
                             val rep = ev.nativeKeyEvent.repeatCount
                             val stepMs = when {
@@ -6291,16 +6404,18 @@ fun Media3PlayerOverlay(
                         } else false
                     }
                     Key.DirectionUp -> {
-                        if (session.isLive && session.currentIndex > 0) {
-                            onSwitchEpisode(session.currentIndex - 1)
-                        } else {
+                        if (session.isLive && session.episodes.size > 1) {
+                            val prevIdx = (session.currentIndex - 1 + session.episodes.size) % session.episodes.size
+                            onSwitchEpisode(prevIdx)
+                        } else if (session.episodes.isNotEmpty() || session.routes.isNotEmpty()) {
                             showEpisodePicker = true
                         }
                         true
                     }
                     Key.DirectionDown -> {
-                        if (session.isLive && session.currentIndex + 1 < session.episodes.size) {
-                            onSwitchEpisode(session.currentIndex + 1)
+                        if (session.isLive && session.episodes.size > 1) {
+                            val nextIdx = (session.currentIndex + 1) % session.episodes.size
+                            onSwitchEpisode(nextIdx)
                         } else {
                             tvControlsFocusTarget = "bottom"
                             showControls = true
@@ -6734,9 +6849,20 @@ fun Media3PlayerOverlay(
             }
 
             // 2. 全屏手势层（单击唤醒/隐藏悬浮控件、双击暂停/播放、长按2x倍速、左右滑动快进、上下滑动亮度/音量）
-            LaunchedEffect(isLocked, showControls, activeBottomPanel, tvControlInteractionNonce) {
+            LaunchedEffect(
+                isLocked,
+                showControls,
+                activeBottomPanel,
+                showEpisodePicker,
+                showSettingsSheet,
+                showSleepDialog,
+                showSubtitleDialog,
+                showCastDialog,
+                resolving,
+                tvControlInteractionNonce
+            ) {
                 if (showControls && activeBottomPanel.isEmpty() && !showEpisodePicker && !showSettingsSheet && !showSleepDialog && !showSubtitleDialog && !showCastDialog) {
-                    kotlinx.coroutines.delay(if (isLocked) 3000L else if (tvPlayerMode) 8000L else 5000L)
+                    kotlinx.coroutines.delay(if (isLocked) 3000L else 5000L)
                     showControls = false
                 }
             }
@@ -7134,11 +7260,17 @@ if (showDownloaderPickerDialog) {
                         onClick = { showSleepDialog = true }
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    // 顶部右上角 2：选集（列表图标）
+                    // 顶部右上角 2：选集 / 频道列表（列表图标）
                     TvPlayerIconButton(
                         icon = androidx.compose.material.icons.Icons.Filled.FormatListBulleted,
-                        contentDescription = "选集",
-                        onClick = { showEpisodePicker = true }
+                        contentDescription = if (session.isLive) "频道列表" else "选集",
+                        onClick = {
+                            if (session.episodes.isNotEmpty() || session.routes.isNotEmpty()) {
+                                showEpisodePicker = true
+                            } else {
+                                Toast.makeText(context, if (session.isLive) "暂无更多频道" else "暂无更多选集", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     )
                 }
             }
@@ -7149,15 +7281,18 @@ if (showDownloaderPickerDialog) {
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val prevEnabled = !session.isLive && session.episodes.size > 1 && session.currentIndex > 0
+                    val prevEnabled = session.episodes.size > 1 && (session.isLive || session.currentIndex > 0)
                     TvPlayerIconButton(
                         icon = Icons.Default.SkipPrevious,
-                        contentDescription = "上一集",
+                        contentDescription = if (session.isLive) "上一频道" else "上一集",
                         enabled = prevEnabled,
                         buttonSize = 52.dp,
                         iconSize = 26.dp,
                         bgAlpha = 0.52f,
-                        onClick = { onSwitchEpisode(session.currentIndex - 1) }
+                        onClick = {
+                            val idx = if (session.isLive) (session.currentIndex - 1 + session.episodes.size) % session.episodes.size else session.currentIndex - 1
+                            onSwitchEpisode(idx)
+                        }
                     )
                     TvPlayerIconButton(
                         icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -7168,15 +7303,18 @@ if (showDownloaderPickerDialog) {
                         modifier = Modifier.focusRequester(centerPlayFocusRequester),
                         onClick = { engineTogglePlay() }
                     )
-                    val nextEnabled = !session.isLive && session.episodes.size > 1 && session.currentIndex < session.episodes.lastIndex
+                    val nextEnabled = session.episodes.size > 1 && (session.isLive || session.currentIndex < session.episodes.lastIndex)
                     TvPlayerIconButton(
                         icon = Icons.Default.SkipNext,
-                        contentDescription = "下一集",
+                        contentDescription = if (session.isLive) "下一频道" else "下一集",
                         enabled = nextEnabled,
                         buttonSize = 52.dp,
                         iconSize = 26.dp,
                         bgAlpha = 0.52f,
-                        onClick = { onSwitchEpisode(session.currentIndex + 1) }
+                        onClick = {
+                            val idx = if (session.isLive) (session.currentIndex + 1) % session.episodes.size else session.currentIndex + 1
+                            onSwitchEpisode(idx)
+                        }
                     )
                 }
             }
@@ -7860,9 +7998,9 @@ if (showDownloaderPickerDialog) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("选集与线路", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(if (session.isLive) "频道列表" else "选集与线路", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            text = selectedRoute.name.ifBlank { "默认线路" } + " · 共 " + selectedRoute.episodes.size + " 集",
+                            text = selectedRoute.name.ifBlank { if (session.isLive) "默认分组" else "默认线路" } + " · 共 " + selectedRoute.episodes.size + (if (session.isLive) " 个频道" else " 集"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -8220,12 +8358,23 @@ private fun parseLiveChannels(raw: Any?): List<LiveChannel> {
 }
 
 private val liveProbeHttpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-        .connectTimeout(3500L, TimeUnit.MILLISECONDS)
-        .readTimeout(4000L, TimeUnit.MILLISECONDS)
+    val builder = OkHttpClient.Builder()
+        .connectTimeout(4500L, TimeUnit.MILLISECONDS)
+        .readTimeout(5000L, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
-        .build()
+    runCatching {
+        val trustAll = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
+            override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {}
+            override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {}
+            override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = emptyArray()
+        })
+        val sslCtx = javax.net.ssl.SSLContext.getInstance("TLS")
+        sslCtx.init(null, trustAll, java.security.SecureRandom())
+        builder.sslSocketFactory(sslCtx.socketFactory, trustAll[0] as javax.net.ssl.X509TrustManager)
+        builder.hostnameVerifier { _, _ -> true }
+    }
+    builder.build()
 }
 
 private val liveFallbackUserAgents = listOf(
