@@ -540,7 +540,7 @@ object MusicPlaybackManager {
     private var hasReachedReadyThisAttempt: Boolean = false
     private val attemptedRouteNamesThisTrack = LinkedHashSet<String>()
     private val QUALITY_RANK_ORDER = listOf("master", "atmos_plus", "atmos", "hires", "flac", "320k", "128k")
-    private val BUFFERING_FALLBACK_TIMEOUT_MS = 8_000L
+    private val BUFFERING_FALLBACK_TIMEOUT_MS = 6_000L
 
     private fun cancelBufferingWatchdog() {
         bufferingWatchdogJob?.cancel()
@@ -588,11 +588,19 @@ object MusicPlaybackManager {
             val idx = QUALITY_RANK_ORDER.indexOf(qk)
             if (idx >= 0) idx else QUALITY_RANK_ORDER.size + 1
         }
+        val curKeyForRank = normalizeQualityKey(
+            currentActualQualityKey.ifBlank { currentRequestedQualityKey.ifBlank { extractRouteQualityKey(curRouteName).orEmpty() } }
+        )
+        val curRank = QUALITY_RANK_ORDER.indexOf(curKeyForRank)
         val candidates = routes.filter { r ->
             if (r.name == curRouteName) return@filter false
             if (attemptedRouteNamesThisTrack.contains(r.name)) return@filter false
             val qk = extractRouteQualityKey(r.name)
             if (qk != null && failedKeys.contains(qk)) return@filter false
+            if (curRank >= 0 && qk != null) {
+                val rRank = QUALITY_RANK_ORDER.indexOf(qk)
+                if (rRank in 0..curRank) return@filter false
+            }
             true
         }.sortedWith(
             compareBy<VodRoute>(
@@ -1034,7 +1042,8 @@ object MusicPlaybackManager {
                 currentResolvedUrl = playUrl
 
                 if (!playUrl.startsWith("http://", ignoreCase = true) && !playUrl.startsWith("https://", ignoreCase = true)) {
-                    if (tryFallbackLowerQualityRoute("解析返回无效地址")) {
+                    val isLxSource = rawUrl.trim().startsWith("lxplay://", ignoreCase = true)
+                    if (!isLxSource && tryFallbackLowerQualityRoute("解析返回无效地址")) {
                         return@launch
                     }
                     _state.update { it.copy(isResolving = false, errorMsg = "未能解析到有效的音频播放地址") }
@@ -1087,7 +1096,8 @@ object MusicPlaybackManager {
                 onServiceUpdate?.invoke()
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
-                if (tryFallbackLowerQualityRoute(t.message ?: "音频解析失败")) {
+                val isLxSource = rawUrl.trim().startsWith("lxplay://", ignoreCase = true)
+                if (!isLxSource && tryFallbackLowerQualityRoute(t.message ?: "音频解析失败")) {
                     return@launch
                 }
                 _state.update {

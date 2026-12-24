@@ -2064,53 +2064,27 @@ async function tryLoadLxMusicSpider(localPath, code) {
           }
         });
       });
-      const probeAudioUrl = async (testUrl) => {
-        try {
-          const resp = await fetch(testUrl, {
-            method: 'GET',
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-              Range: 'bytes=0-1',
-            },
-            redirect: 'follow',
-            signal: AbortSignal.timeout(3500),
-          });
-          try { await resp.body?.cancel(); } catch (_) {}
-          if (resp.status >= 400 && resp.status !== 416) return 'dead';
-          const ct = String(resp.headers.get('content-type') || '').toLowerCase();
-          const cl = String(resp.headers.get('content-length') || '').trim();
-          if (ct.includes('text/html') || ct.includes('application/json') || ct.includes('text/plain') || ct.includes('application/xml')) {
-            return 'dead';
-          }
-          if (cl === '0') return 'dead';
-          return 'ok';
-        } catch (_) {
-          return 'timeout';
-        }
-      };
+      const mySeq = (globalThis.__solisLxPlaySeq = (globalThis.__solisLxPlaySeq || 0) + 1);
+      const deadline = Date.now() + 10000;
       let lastErr = null;
-      let timeoutFallback = null;
       for (let i = 0; i < prefOrder.length; i++) {
+        if (globalThis.__solisLxPlaySeq !== mySeq) {
+          throw new Error('cancelled_by_newer_play');
+        }
+        const remaining = deadline - Date.now();
+        if (remaining <= 400 && i > 0) break;
         const q = prefOrder[i];
-        const hasMore = i < prefOrder.length - 1;
         try {
           const url = await withTimeout(requestHandler({
             action: 'musicUrl',
             source: src,
             info: { type: q, musicInfo },
-          }), 5500);
+          }), Math.min(3500, Math.max(1200, remaining)));
+          if (globalThis.__solisLxPlaySeq !== mySeq) {
+            throw new Error('cancelled_by_newer_play');
+          }
           const trimmedUrl = typeof url === 'string' ? url.trim() : '';
           if (trimmedUrl && /^https?:\/\//i.test(trimmedUrl)) {
-            const probeStatus = await probeAudioUrl(trimmedUrl);
-            if (probeStatus === 'dead') {
-              failedQualities.push(q);
-              continue;
-            }
-            if (probeStatus === 'timeout' && hasMore) {
-              if (!timeoutFallback) timeoutFallback = { q, url: trimmedUrl };
-              failedQualities.push(q);
-              continue;
-            }
             const hdr = {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
               'X-Solis-Actual-Quality': q,
@@ -2128,26 +2102,10 @@ async function tryLoadLxMusicSpider(localPath, code) {
           }
           failedQualities.push(q);
         } catch (e) {
+          if (e && e.message === 'cancelled_by_newer_play') throw e;
           failedQualities.push(q);
           lastErr = e;
         }
-      }
-      if (timeoutFallback) {
-        const filteredFailed = failedQualities.filter((fq) => fq !== timeoutFallback.q);
-        const hdr = {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-          'X-Solis-Actual-Quality': timeoutFallback.q,
-          'X-Solis-Requested-Quality': reqQ || timeoutFallback.q,
-        };
-        if (filteredFailed.length > 0) {
-          hdr['X-Solis-Failed-Qualities'] = filteredFailed.join(',');
-        }
-        return {
-          parse: 0,
-          jx: 0,
-          url: timeoutFallback.url,
-          header: hdr,
-        };
       }
       throw new Error(`${meta.name} 获取音频链接失败: ${lastErr?.message || lastErr || '无可用音质'}`);
     },

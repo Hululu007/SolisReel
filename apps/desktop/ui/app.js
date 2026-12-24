@@ -3089,7 +3089,8 @@ async function startPlayback(req, episodeList = []) {
     const [, playRes] = await Promise.all([enterVisualPromise, invoke('player_play', { req: playReq })]);
     if (playRes && (playRes.error || playRes.ok === false)) {
       state.isWebviewLive = false;
-      if (isLikelyAudioRoute(req, req?.url || '') && typeof _tryFallbackDesktopMusicQuality === 'function' && _tryFallbackDesktopMusicQuality(playRes.error || '解析失败')) {
+      const isLxUrl = String(req?.url || '').trim().toLowerCase().startsWith('lxplay://');
+      if (!isLxUrl && isLikelyAudioRoute(req, req?.url || '') && typeof _tryFallbackDesktopMusicQuality === 'function' && _tryFallbackDesktopMusicQuality(playRes.error || '解析失败')) {
         return;
       }
       window.solisDriveAuth?.handlePlaybackAuthError(req, episodeList, playRes.error || '');
@@ -3132,7 +3133,8 @@ async function startPlayback(req, episodeList = []) {
     void refreshLibrary().then(() => renderHeroBanner()).catch(() => {});
     renderHeroBanner();
   } catch (err) {
-    if (isLikelyAudioRoute(req, req?.url || '') && typeof _tryFallbackDesktopMusicQuality === 'function' && _tryFallbackDesktopMusicQuality(err?.message || String(err || '起播异常'))) {
+    const isLxErrUrl = String(req?.url || '').trim().toLowerCase().startsWith('lxplay://');
+    if (!isLxErrUrl && isLikelyAudioRoute(req, req?.url || '') && typeof _tryFallbackDesktopMusicQuality === 'function' && _tryFallbackDesktopMusicQuality(err?.message || String(err || '起播异常'))) {
       return;
     }
     window.solisDriveAuth?.handlePlaybackAuthError(req, episodeList, err?.message || String(err || ''));
@@ -9038,7 +9040,7 @@ function _armDesktopMusicFallbackTimer() {
     const curCtx = state.playerContext;
     if (!curCtx || String(curCtx?.req?.route_name || '') !== routeSnap || Number(curCtx?.req?.episode_index || 0) !== idxSnap) return;
     _tryFallbackDesktopMusicQuality('高音质加载超时');
-  }, 8000);
+  }, 6000);
 }
 
 function _tryFallbackDesktopMusicQuality(reason = '') {
@@ -9063,11 +9065,19 @@ function _tryFallbackDesktopMusicQuality(reason = '') {
     const idx = _DESKTOP_QUALITY_RANK.indexOf(qk);
     return idx >= 0 ? idx : _DESKTOP_QUALITY_RANK.length + 1;
   };
+  const curKeyForRank = _normalizeDesktopQualityKey(
+    ctx.actualQualityKey || ctx.requestedQualityKey || _extractDesktopRouteQualityKey(curRouteName) || ''
+  );
+  const curRank = _DESKTOP_QUALITY_RANK.indexOf(curKeyForRank);
   const candidates = routes.filter((r) => {
     if (!r?.name || r.name === curRouteName) return false;
     if (ctx.attemptedRoutes.has(r.name)) return false;
     const qk = _extractDesktopRouteQualityKey(r.name);
     if (qk && ctx.unavailableQualities.has(qk)) return false;
+    if (curRank >= 0 && qk) {
+      const rRank = _DESKTOP_QUALITY_RANK.indexOf(qk);
+      if (rRank >= 0 && rRank <= curRank) return false;
+    }
     return true;
   }).sort((a, b) => {
     const qa = _extractDesktopRouteQualityKey(a.name);
