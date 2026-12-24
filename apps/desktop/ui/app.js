@@ -565,6 +565,10 @@ function switchView(viewName, opts = {}) {
       if (typeof showMusicMiniBar === 'function') showMusicMiniBar();
     } else {
       exitPlayerVisualMode();
+      try {
+        if (typeof invoke === 'function') invoke('player_stop').catch(() => {});
+      } catch (_) {}
+      state.playerContext = null;
     }
   } else if (viewName === 'music' && state.bgMusicActive && state.playerContext && state.playerContext.isAudio) {
     if (typeof showMusicMiniBar === 'function') showMusicMiniBar();
@@ -596,18 +600,15 @@ function switchView(viewName, opts = {}) {
     'view-fx-zoom-in',
     'view-fx-blur-in',
   ];
-  document.querySelectorAll('.view').forEach((v) => {
+  document.querySelectorAll('.view.active').forEach((v) => {
     v.classList.remove('active', ...fxPool);
   });
   const nextEl = $(`view-${actualView}`);
   if (nextEl) {
+    nextEl.classList.remove(...fxPool);
     nextEl.classList.add('active');
     if (actualView !== 'player') {
-      const candidates = fxPool.filter((c) => c !== state._lastViewFx);
-      const picked = candidates[Math.floor(Math.random() * candidates.length)] || fxPool[0];
-      state._lastViewFx = picked;
-      void nextEl.offsetWidth;
-      nextEl.classList.add(picked);
+      nextEl.classList.add('view-fx-fade-up');
     }
   }
 
@@ -1814,39 +1815,44 @@ async function loadLiveChannels() {
 function renderLiveChannels() {
   const groupBox = $('live-group-pills');
   const grid = $('live-channel-grid');
+  if (!groupBox || !grid) return;
   const groups = ['全部', ...new Set(state.liveChannels.map((c) => c.group || '默认频道'))];
 
-  groupBox.innerHTML = '';
+  const groupFrag = document.createDocumentFragment();
   groups.forEach((g) => {
     const btn = document.createElement('button');
     btn.className = `tab-pill ${state.liveGroup === g ? 'active' : ''}`;
     btn.textContent = g;
     btn.addEventListener('click', () => {
+      if (state.liveGroup === g) return;
       state.liveGroup = g;
       renderLiveChannels();
     });
-    groupBox.appendChild(btn);
+    groupFrag.appendChild(btn);
   });
+  groupBox.replaceChildren(groupFrag);
 
   const filtered = state.liveGroup === '全部'
     ? state.liveChannels
     : state.liveChannels.filter((c) => (c.group || '默认频道') === state.liveGroup);
 
-  grid.innerHTML = '';
   if (filtered.length === 0) {
     grid.innerHTML = '<div class="empty-state">当前分组暂无直播频道</div>';
     return;
   }
 
   const epPlaylist = filtered.map((c) => ({ name: c.name, url: c.url, ua: c.ua || '' }));
-  filtered.forEach((ch, idx) => {
-    const card = document.createElement('div');
-    card.className = 'live-card';
-    card.innerHTML = `
-      <div class="live-name">${escapeHtml(ch.name)}</div>
-      <div class="live-group">${escapeHtml(ch.group || '默认频道')}</div>
-    `;
-    card.addEventListener('click', () => {
+  grid._liveFiltered = filtered;
+  grid._livePlaylist = epPlaylist;
+  if (!grid.dataset.liveDelegated) {
+    grid.dataset.liveDelegated = '1';
+    grid.addEventListener('click', (ev) => {
+      const card = ev.target && ev.target.closest ? ev.target.closest('.live-card[data-live-idx]') : null;
+      if (!card) return;
+      const idx = Number(card.dataset.liveIdx);
+      const list = grid._liveFiltered || [];
+      const ch = list[idx];
+      if (!ch) return;
       const effectiveUa = (ch.ua || state.settings?.live_user_agent || '').trim();
       const custom_headers = effectiveUa ? { 'User-Agent': effectiveUa } : {};
       startPlayback({
@@ -1863,10 +1869,50 @@ function renderLiveChannels() {
         start_pos_secs: 0,
         custom_headers,
         use_relay: false,
-      }, epPlaylist);
+      }, grid._livePlaylist || []);
     });
-    grid.appendChild(card);
-  });
+  }
+
+  const PAGE_SIZE = 120;
+  let rendered = 0;
+  grid.innerHTML = '';
+
+  const appendBatch = () => {
+    const oldMore = grid.querySelector('.live-load-more-wrap');
+    if (oldMore) oldMore.remove();
+    const end = Math.min(filtered.length, rendered + PAGE_SIZE);
+    const frag = document.createDocumentFragment();
+    for (let idx = rendered; idx < end; idx++) {
+      const ch = filtered[idx];
+      const card = document.createElement('div');
+      card.className = 'live-card';
+      card.dataset.liveIdx = String(idx);
+      const nameEl = document.createElement('div');
+      nameEl.className = 'live-name';
+      nameEl.textContent = ch.name || '';
+      const grpEl = document.createElement('div');
+      grpEl.className = 'live-group';
+      grpEl.textContent = ch.group || '默认频道';
+      card.append(nameEl, grpEl);
+      frag.appendChild(card);
+    }
+    rendered = end;
+    if (rendered < filtered.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'live-load-more-wrap';
+      wrap.style.cssText = 'grid-column:1/-1;display:flex;justify-content:center;padding:10px 0;';
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'btn-ghost';
+      moreBtn.textContent = `加载更多频道（已显示 ${rendered} / ${filtered.length}）`;
+      moreBtn.addEventListener('click', appendBatch);
+      wrap.appendChild(moreBtn);
+      frag.appendChild(wrap);
+    }
+    grid.appendChild(frag);
+  };
+
+  appendBatch();
 }
 
 function renderHeroBanner() {
@@ -4380,7 +4426,7 @@ function bindEvents() {
     });
   }, true);
 
-  const ro = new ResizeObserver(() => syncViewportToNative());
+  const ro = new ResizeObserver(() => { if (state.currentView === 'player') syncViewportToNative(); });
   ro.observe($('player-video-canvas') || $('player-viewport'));
   window.addEventListener('resize', () => syncViewportToNative());
 }
@@ -5976,10 +6022,19 @@ function initMultiExternalDownloaders() {
     setTimeout(renderList, 1200);
     if (document.body && !document.body.dataset.srDlObs) {
       document.body.dataset.srDlObs = '1';
-      new MutationObserver(() => {
-        if (getEl('set-external-downloader') && !getEl('sr-multi-ext-downloaders')) renderSettingsBox();
-        bindButtons();
-      }).observe(document.body, { childList: true, subtree: true });
+      let dlTimer = null;
+      const dlObs = new MutationObserver(() => {
+        if (dlTimer) return;
+        dlTimer = setTimeout(() => {
+          dlTimer = null;
+          if (getEl('set-external-downloader') && !getEl('sr-multi-ext-downloaders')) renderSettingsBox();
+          bindButtons();
+          if (getEl('sr-multi-ext-downloaders') && getEl('btn-bar-download')?.dataset?.srDlBound === '1') {
+            dlObs.disconnect();
+          }
+        }, 250);
+      });
+      dlObs.observe(document.body, { childList: true, subtree: true });
     }
   };
   if (document.readyState === 'loading') {
@@ -6241,13 +6296,22 @@ function initSolisDesktopSyncUpgrades() {
   syncEpisodePagination();
   syncCollapsibleChips();
   let timer = null;
+  let running = false;
   const obs = new MutationObserver(() => {
+    if (running) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
-      ensurePrismSettingsPanel();
-      syncEpisodePagination();
-      syncCollapsibleChips();
-    }, 120);
+      running = true;
+      obs.disconnect();
+      try {
+        ensurePrismSettingsPanel();
+        syncEpisodePagination();
+        syncCollapsibleChips();
+      } finally {
+        running = false;
+        obs.observe(document.body, { childList: true, subtree: true });
+      }
+    }, 260);
   });
   obs.observe(document.body, { childList: true, subtree: true });
 }
@@ -8076,29 +8140,34 @@ async function loadMusicHub(forceReload = false) {
     srcPickerBtn.textContent = curSrcObj ? `音源：${curSrcObj.name || curSrcObj.id} ▾` : '音源：未导入 ▾';
   }
 
-  srcBar.innerHTML = '';
-  for (const s of musicOnly.slice(0, 32)) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'music-src-pill' + (s.id === _musicHubState.selectedSourceId ? ' active' : '');
-    btn.textContent = s.name || s.id;
-    btn.onclick = () => {
-      srcBar.classList.add('hidden');
-      $('btn-music-source-picker')?.classList.remove('open');
-      if (srcPickerBtn) srcPickerBtn.textContent = `音源：${s.name || s.id} ▾`;
-      if (_musicHubState.selectedSourceId === s.id && _musicHubState.loaded) return;
-      _musicHubState.selectedSourceId = s.id;
-      try { localStorage.setItem(MUSIC_LAST_SRC_KEY, s.id); } catch {}
-      srcBar.querySelectorAll('.music-src-pill').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      _musicHubState.loaded = true;
-      loadMusicHubFeed(s.id, s.name || s.id, true);
-    };
-    srcBar.appendChild(btn);
+  const musicSrcSig = `${_musicHubState.selectedSourceId}|` + musicOnly.slice(0, 32).map((s) => `${s.id}:${s.name || ''}`).join(',');
+  if (forceReload || srcBar.dataset.srcSig !== musicSrcSig) {
+    srcBar.dataset.srcSig = musicSrcSig;
+    const srcFrag = document.createDocumentFragment();
+    for (const s of musicOnly.slice(0, 32)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'music-src-pill' + (s.id === _musicHubState.selectedSourceId ? ' active' : '');
+      btn.textContent = s.name || s.id;
+      btn.onclick = () => {
+        srcBar.classList.add('hidden');
+        $('btn-music-source-picker')?.classList.remove('open');
+        if (srcPickerBtn) srcPickerBtn.textContent = `音源：${s.name || s.id} ▾`;
+        if (_musicHubState.selectedSourceId === s.id && _musicHubState.loaded) return;
+        _musicHubState.selectedSourceId = s.id;
+        try { localStorage.setItem(MUSIC_LAST_SRC_KEY, s.id); } catch {}
+        srcBar.querySelectorAll('.music-src-pill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        _musicHubState.loaded = true;
+        loadMusicHubFeed(s.id, s.name || s.id, true);
+      };
+      srcFrag.appendChild(btn);
+    }
+    srcBar.replaceChildren(srcFrag);
+    renderMusicSourcesManagerList();
   }
 
   if (!_musicHubState.activeTab) _musicHubState.activeTab = 'discover';
-  renderMusicSourcesManagerList();
 
   if (_musicHubState.selectedSourceId) {
     const activeSrc = musicOnly.find((s) => s.id === _musicHubState.selectedSourceId);

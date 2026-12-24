@@ -3886,8 +3886,9 @@ background:
 radial-gradient(circle at 18% 18%, var(--accent-gold-glow), transparent 44%),
 radial-gradient(circle at 82% 36%, rgba(76, 201, 240, 0.14), transparent 46%),
 radial-gradient(circle at 52% 84%, rgba(249, 115, 22, 0.10), transparent 45%);
-animation: solisAuroraFloat 18s ease-in-out infinite;
-will-change: transform, opacity;
+/* 改为静态极光层，避免与上层 backdrop-filter 叠加导致 WebView2 60fps 全屏重算高斯模糊 */
+animation: none;
+will-change: auto;
 }
 .view.active {
 animation: solisViewReveal 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -6387,4 +6388,19 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   background: rgba(16, 185, 129, 0.22) !important;
   border-color: rgba(52, 211, 153, 0.55) !important;
   color: #34d399 !important;
+}
+
+/* === 视图切换与长列表渲染性能优化（防卡顿） === */
+.live-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+.poster-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
+}
+.music-hub-card,
+.music-track-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
 }
