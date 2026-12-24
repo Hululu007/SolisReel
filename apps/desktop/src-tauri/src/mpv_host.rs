@@ -503,17 +503,17 @@ fn emit_throttled_mousemove(_lparam: LPARAM) {
 }
 
 #[cfg(windows)]
-const TRANSPORT_W: i32 = 260;
+const TRANSPORT_W: i32 = 396;
 #[cfg(windows)]
-const TRANSPORT_H: i32 = 88;
+const TRANSPORT_H: i32 = 132;
 #[cfg(windows)]
 const TRANSPORT_KEY_COLOR: u32 = 0x00030201; // RGB(1, 2, 3)
 
 #[cfg(windows)]
 const TRANSPORT_CIRCLES: [(i32, i32, i32); 3] = [
-    (38, 44, 28),  // 上一集
-    (130, 44, 38), // 暂停 / 播放
-    (222, 44, 28), // 下一集
+    (58, 66, 42),  // 上一集
+    (198, 66, 56), // 暂停 / 播放
+    (338, 66, 42), // 下一集
 ];
 
 #[cfg(windows)]
@@ -650,35 +650,35 @@ unsafe extern "system" fn mpv_transport_wnd_proc(
                     SelectObject(hdc, white_brush as _);
                     match i {
                         0 => {
-                            RoundRect(hdc, cx - 10, cy - 9, cx - 6, cy + 9, 2, 2);
+                            RoundRect(hdc, cx - 15, cy - 14, cx - 9, cy + 14, 3, 3);
                             let pts = [
-                                POINT { x: cx - 5, y: cy },
-                                POINT { x: cx + 9, y: cy - 9 },
-                                POINT { x: cx + 9, y: cy + 9 },
+                                POINT { x: cx - 7, y: cy },
+                                POINT { x: cx + 14, y: cy - 14 },
+                                POINT { x: cx + 14, y: cy + 14 },
                             ];
                             Polygon(hdc, pts.as_ptr(), pts.len() as i32);
                         }
                         1 => {
                             if paused {
                                 let pts = [
-                                    POINT { x: cx - 8, y: cy - 13 },
-                                    POINT { x: cx - 8, y: cy + 13 },
-                                    POINT { x: cx + 14, y: cy },
+                                    POINT { x: cx - 12, y: cy - 20 },
+                                    POINT { x: cx - 12, y: cy + 20 },
+                                    POINT { x: cx + 21, y: cy },
                                 ];
                                 Polygon(hdc, pts.as_ptr(), pts.len() as i32);
                             } else {
-                                RoundRect(hdc, cx - 11, cy - 13, cx - 4, cy + 13, 4, 4);
-                                RoundRect(hdc, cx + 4, cy - 13, cx + 11, cy + 13, 4, 4);
+                                RoundRect(hdc, cx - 16, cy - 20, cx - 6, cy + 20, 5, 5);
+                                RoundRect(hdc, cx + 6, cy - 20, cx + 16, cy + 20, 5, 5);
                             }
                         }
                         _ => {
                             let pts = [
-                                POINT { x: cx - 9, y: cy - 9 },
-                                POINT { x: cx - 9, y: cy + 9 },
-                                POINT { x: cx + 5, y: cy },
+                                POINT { x: cx - 14, y: cy - 14 },
+                                POINT { x: cx - 14, y: cy + 14 },
+                                POINT { x: cx + 7, y: cy },
                             ];
                             Polygon(hdc, pts.as_ptr(), pts.len() as i32);
-                            RoundRect(hdc, cx + 6, cy - 9, cx + 10, cy + 9, 2, 2);
+                            RoundRect(hdc, cx + 9, cy - 14, cx + 15, cy + 14, 3, 3);
                         }
                     }
 
