@@ -2739,20 +2739,39 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
             continue;
         }
 
-        if let Some(name) = pending_name.take() {
-            let ch_ua = pending_ua.take().or_else(|| ua_opt.clone());
-            let grp = pending_group.take().unwrap_or_else(|| current_group.clone());
-            let logo = std::mem::take(&mut pending_logo);
-            if let Some((clean_url, final_ua)) = normalize_live_stream_entry(line, ch_ua) {
-                channels.push(LiveChannel {
-                    name,
-                    group: grp,
-                    url: clean_url,
-                    logo,
-                    ua: final_ua,
-                });
+        if let Some(name) = pending_name.as_ref() {
+            let lower = line.to_ascii_lowercase();
+            let looks_like_stream_url = lower.starts_with("http://")
+                || lower.starts_with("https://")
+                || lower.starts_with("rtmp://")
+                || lower.starts_with("rtsp://")
+                || lower.starts_with("rtp://")
+                || lower.starts_with("mms://")
+                || lower.starts_with("mmsh://")
+                || lower.starts_with("webview://")
+                || lower.starts_with("video://");
+            if looks_like_stream_url || !line.contains(',') {
+                let ch_ua = pending_ua.clone().or_else(|| ua_opt.clone());
+                let grp = pending_group.clone().unwrap_or_else(|| current_group.clone());
+                let logo = pending_logo.clone();
+                for part in line.split('#').map(str::trim).filter(|s| !s.is_empty()) {
+                    if let Some((clean_url, final_ua)) = normalize_live_stream_entry(part, ch_ua.clone()) {
+                        channels.push(LiveChannel {
+                            name: name.clone(),
+                            group: grp.clone(),
+                            url: clean_url,
+                            logo: logo.clone(),
+                            ua: final_ua,
+                        });
+                    }
+                }
+                continue;
+            } else {
+                pending_name = None;
+                pending_group = None;
+                pending_ua = None;
+                pending_logo.clear();
             }
-            continue;
         }
 
         if let Some((left, right)) = line.split_once(',') {

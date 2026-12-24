@@ -5689,7 +5689,11 @@ fun Media3PlayerOverlay(
     var isSeeking by remember { mutableStateOf(false) }
     var seekPreviewMs by remember { mutableStateOf(0L) }
     val exoPlayer = remember {
-        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 1_000, 4_000).setPrioritizeTimeOverSizeThresholds(true).build()
+        val loadControl = if (session.isLive) {
+            androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_200).setPrioritizeTimeOverSizeThresholds(true).build()
+        } else {
+            androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 1_000, 4_000).setPrioritizeTimeOverSizeThresholds(true).build()
+        }
         val codecSelector = androidx.media3.exoplayer.mediacodec.MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
             val primary = androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
             if (primary.isNotEmpty()) primary
@@ -5972,6 +5976,17 @@ fun Media3PlayerOverlay(
         }
         exoPlayer.addListener(listener)
         onDispose { exoPlayer.removeListener(listener) }
+    }
+    LaunchedEffect(session.isLive, session.directUrl, session.currentIndex, liveAttemptIndex, reloadNonce, resolving, isPlaying, videoWidth, playErrorMsg) {
+        if (session.isLive && !resolving && playErrorMsg == null && !isPlaying && videoWidth == 0 && liveNextIndexAfterProbe < liveCandidates.size) {
+            kotlinx.coroutines.delay(7000L)
+            if (!isPlaying && videoWidth == 0 && playErrorMsg == null && liveNextIndexAfterProbe < liveCandidates.size) {
+                val nextIdx = liveNextIndexAfterProbe
+                liveAttemptIndex = nextIdx
+                isBuffering = true
+                Toast.makeText(context, "当前线路起播超时，自动切换备用线路 (${nextIdx + 1}/${liveCandidates.size})", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
     LaunchedEffect(session.routeName, session.directUrl, session.currentIndex, session.isLive, reloadNonce, liveAttemptIndex, playerEngine) { exoPlayer.stop(); exoPlayer.clearMediaItems(); mpvViewRef?.stop();
         resolving = true
@@ -8415,10 +8430,14 @@ private fun parseLiveChannels(raw: Any?): List<LiveChannel> {
     }
 }
 
+private val liveDeadHostCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
+private const val LIVE_DEAD_HOST_TTL_MS = 10 * 60 * 1000L
+
 private val liveProbeHttpClient: OkHttpClient by lazy {
     val builder = OkHttpClient.Builder()
-        .connectTimeout(4500L, TimeUnit.MILLISECONDS)
-        .readTimeout(5000L, TimeUnit.MILLISECONDS)
+        .connectTimeout(2000L, TimeUnit.MILLISECONDS)
+        .readTimeout(2500L, TimeUnit.MILLISECONDS)
+        .callTimeout(3200L, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
     runCatching {
@@ -8633,24 +8652,69 @@ private fun probeFirstWorkingLiveCandidate(
     startIndex: Int
 ): Triple<Int, LivePlaybackCandidate, Boolean>? {
     if (candidates.isEmpty() || startIndex !in candidates.indices) return null
-    val deadHosts = mutableSetOf<String>()
+    val now = System.currentTimeMillis()
+    val indexed = (startIndex until candidates.size).map { idx -> idx to candidates[idx] }
+    if (indexed.size == 1) {
+        val (idx, cand) = indexed[0]
+        val probe = probeLiveCandidate(cand)
+        return Triple(idx, probe.candidate, probe.ok || probe.isWebPage)
+    }
+    val (healthy, deprioritized) = indexed.partition { (_, c) ->
+        val host = runCatching { Uri.parse(c.url).host?.lowercase().orEmpty() }.getOrDefault("")
+        val deadTs = if (host.isNotBlank()) liveDeadHostCache[host] else null
+        deadTs == null || (now - deadTs) > LIVE_DEAD_HOST_TTL_MS
+    }
+    val ordered = healthy + deprioritized
+    val batchSize = 6
     var firstWebPageFallback: Pair<Int, LivePlaybackCandidate>? = null
-    for (i in startIndex until candidates.size) {
-        val candidate = candidates[i]
-        val host = runCatching { Uri.parse(candidate.url).host?.lowercase().orEmpty() }.getOrDefault("")
-        if (host.isNotBlank() && deadHosts.contains(host)) {
-            continue
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(batchSize.coerceAtMost(ordered.size))
+    try {
+        var offset = 0
+        while (offset < ordered.size) {
+            val batch = ordered.subList(offset, (offset + batchSize).coerceAtMost(ordered.size))
+            offset += batch.size
+            val winner = java.util.concurrent.atomic.AtomicReference<Pair<Int, LivePlaybackCandidate>?>(null)
+            val webFallbackRef = java.util.concurrent.atomic.AtomicReference<Pair<Int, LivePlaybackCandidate>?>(null)
+            val remaining = java.util.concurrent.atomic.AtomicInteger(batch.size)
+            val doneLatch = java.util.concurrent.CountDownLatch(1)
+            val futures = batch.map { (idx, cand) ->
+                pool.submit {
+                    try {
+                        if (winner.get() != null) return@submit
+                        val host = runCatching { Uri.parse(cand.url).host?.lowercase().orEmpty() }.getOrDefault("")
+                        val probe = probeLiveCandidate(cand)
+                        if (probe.ok) {
+                            if (host.isNotBlank()) liveDeadHostCache.remove(host)
+                            if (winner.compareAndSet(null, idx to probe.candidate)) {
+                                doneLatch.countDown()
+                            }
+                        } else {
+                            if (probe.isWebPage) {
+                                webFallbackRef.compareAndSet(null, idx to probe.candidate)
+                            }
+                            if (probe.networkError && host.isNotBlank()) {
+                                liveDeadHostCache[host] = System.currentTimeMillis()
+                            }
+                        }
+                    } finally {
+                        if (remaining.decrementAndGet() == 0) {
+                            doneLatch.countDown()
+                        }
+                    }
+                }
+            }
+            doneLatch.await(3600L, TimeUnit.MILLISECONDS)
+            futures.forEach { it.cancel(true) }
+            val won = winner.get()
+            if (won != null) {
+                return Triple(won.first, won.second, true)
+            }
+            if (firstWebPageFallback == null) {
+                firstWebPageFallback = webFallbackRef.get()
+            }
         }
-        val probe = probeLiveCandidate(candidate)
-        if (probe.ok) {
-            return Triple(i, probe.candidate, true)
-        }
-        if (probe.isWebPage && firstWebPageFallback == null) {
-            firstWebPageFallback = i to probe.candidate
-        }
-        if (probe.networkError && host.isNotBlank()) {
-            deadHosts.add(host)
-        }
+    } finally {
+        pool.shutdownNow()
     }
     if (firstWebPageFallback != null) {
         return Triple(firstWebPageFallback.first, firstWebPageFallback.second, true)
