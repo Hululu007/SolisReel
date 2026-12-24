@@ -779,7 +779,7 @@ async fn player_play(
                 }
             }
         }
-        if !resolved_via_parses && !parses.is_empty() {
+        if !resolved_via_parses && !parses.is_empty() && req.source_id != "live" {
             if let Some(resolved) =
                 cms::resolve_via_parses_ex(&state.core.client, &parses, &req.url, false).await
             {

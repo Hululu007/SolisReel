@@ -171,8 +171,11 @@ fn build_sniffer_script(session_id: &str, callback_base: &str) -> Result<String>
 
   const SESSION_ID = {session_json};
   const CALLBACK_BASE = {cb_json};
-  const MEDIA_RE = /\.(m3u8|mp4|flv|mpd|mkv)(?:$|[?#&])|\/(hls|m3u8|liveplay|livestream)\b|[?&](type=m3u8|mime=video|format=m3u8|format=flv)/i;
-  const IGNORE_RE = /\.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|json|html|shtml)(?:$|[?#])|doubleclick|googlesyndication|cnzz|hm\.baidu/i;
+  const MEDIA_PATH_RE = /\.(m3u8|mp4|flv|mpd|mkv)$/i;
+  const MEDIA_HINT_RE = /\/(hls|m3u8|liveplay|livestream)\b/i;
+  const MEDIA_QUERY_RE = /[?&](type=m3u8|mime=video|format=m3u8|format=flv)(?:&|$)/i;
+  const IGNORE_PATH_RE = /\.(js|css|png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|json|html?|shtml|php|asp|aspx|jsp)$/i;
+  const IGNORE_HOST_RE = /doubleclick|googlesyndication|cnzz|hm\.baidu/i;
   let reported = false;
 
   function normalizeMediaUrl(raw) {{
@@ -182,10 +185,15 @@ fn build_sniffer_script(session_id: &str, callback_base: &str) -> Result<String>
       return null;
     }}
     try {{
-      const resolved = new URL(trimmed, location.href).href;
-      if (IGNORE_RE.test(resolved)) return null;
-      if (MEDIA_RE.test(resolved)) {{
-        return resolved;
+      const u = new URL(trimmed, location.href);
+      const pathname = u.pathname || '';
+      const search = u.search || '';
+      if (IGNORE_HOST_RE.test(u.hostname || '')) return null;
+      // Reject parser wrapper pages (e.g. index.php?url=http://.../1.m3u8)
+      if (/[?&](url|v|play|src)=https?(%3a|:)/i.test(search)) return null;
+      if (IGNORE_PATH_RE.test(pathname)) return null;
+      if (MEDIA_PATH_RE.test(pathname) || MEDIA_HINT_RE.test(pathname) || MEDIA_QUERY_RE.test(search)) {{
+        return u.href;
       }}
     }} catch (_) {{}}
     return null;

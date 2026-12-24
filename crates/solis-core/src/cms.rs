@@ -2391,7 +2391,23 @@ fn mark_parse_ok(url: &str) {
 }
 
 pub fn is_web_vip_url(raw_url: &str) -> bool {
-    let lower = raw_url.to_ascii_lowercase();
+    let trimmed = raw_url.trim();
+    let Ok(parsed) = url::Url::parse(trimmed) else {
+        return false;
+    };
+    let path_lower = parsed.path().to_ascii_lowercase();
+    if [
+        ".m3u8", ".mpd", ".flv", ".ts", ".mp4", ".mkv", ".webm", ".mp3", ".flac", ".m4a", ".aac",
+    ]
+    .iter()
+    .any(|ext| path_lower.ends_with(ext))
+    {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host_lower = host.to_ascii_lowercase();
     [
         "v.qq.com",
         "iqiyi.com",
@@ -2405,7 +2421,7 @@ pub fn is_web_vip_url(raw_url: &str) -> bool {
         "ixigua.com",
     ]
     .iter()
-    .any(|d| lower.contains(d))
+    .any(|d| host_lower == *d || host_lower.ends_with(&format!(".{d}")))
 }
 
 /// 官采网页地址尝试使用 `parses` (`type == 1`) JSON 接口解析直链
