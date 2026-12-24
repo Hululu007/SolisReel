@@ -3466,6 +3466,7 @@ fun LiveScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val livePrefs = remember(context) { context.getSharedPreferences("solis_live_prefs", Context.MODE_PRIVATE) }
     val listState = rememberLazyListState()
     var liveSources by remember { mutableStateOf<List<LiveSource>>(emptyList()) }
     var selectedLiveKey by remember { mutableStateOf("") }
@@ -3485,16 +3486,28 @@ fun LiveScreen(
             val list = parseLiveSources(res)
             liveSources = list
             if (list.isNotEmpty()) {
-                selectedLiveKey = list.first().key
+                val savedKey = livePrefs.getString("last_live_key", "").orEmpty()
+                val chosen = list.firstOrNull { it.key == savedKey } ?: list.first()
+                selectedLiveKey = chosen.key
+                if (chosen.key != savedKey) {
+                    livePrefs.edit().putString("last_live_key", chosen.key).apply()
+                }
                 val chRes = SolisNative.call(
                     "live_fetch_channels",
                     JSONObject().apply {
-                        put("key", list.first().key)
-                        put("url", list.first().url)
-                        put("live_id", list.first().key)
+                        put("key", chosen.key)
+                        put("url", chosen.url)
+                        put("live_id", chosen.key)
                     }
                 )
-                channels = parseLiveChannels(chRes)
+                val loaded = parseLiveChannels(chRes)
+                channels = loaded
+                val savedGroup = livePrefs.getString("last_live_group_${chosen.key}", null)
+                selectedChannelGroup = if (!savedGroup.isNullOrBlank() && loaded.any { it.group.ifBlank { "默认分组" } == savedGroup }) {
+                    savedGroup
+                } else {
+                    null
+                }
             }
         } catch (e: Throwable) {
             Toast.makeText(context, "加载频道失败: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -3605,6 +3618,7 @@ fun LiveScreen(
                                         showLiveSourceMenu = false
                                         if (src.key != selectedLiveKey) {
                                             selectedLiveKey = src.key
+                                            livePrefs.edit().putString("last_live_key", src.key).apply()
                                             selectedChannelGroup = null
                                             scope.launch {
                                                 loading = true
@@ -3617,7 +3631,14 @@ fun LiveScreen(
                                                             put("live_id", src.key)
                                                         }
                                                     )
-                                                    channels = parseLiveChannels(chRes)
+                                                    val loaded = parseLiveChannels(chRes)
+                                                    channels = loaded
+                                                    val savedGroup = livePrefs.getString("last_live_group_${src.key}", null)
+                                                    selectedChannelGroup = if (!savedGroup.isNullOrBlank() && loaded.any { it.group.ifBlank { "默认分组" } == savedGroup }) {
+                                                        savedGroup
+                                                    } else {
+                                                        null
+                                                    }
                                                 } catch (e: Throwable) {
                                                     Toast.makeText(context, "加载频道失败: ${e.message}", Toast.LENGTH_SHORT).show()
                                                 } finally {
@@ -3700,6 +3721,12 @@ fun LiveScreen(
                                     onClick = {
                                         showLiveGroupMenu = false
                                         selectedChannelGroup = grpKey
+                                        if (selectedLiveKey.isNotBlank()) {
+                                            livePrefs.edit().apply {
+                                                if (grpKey.isNullOrBlank()) remove("last_live_group_${selectedLiveKey}")
+                                                else putString("last_live_group_${selectedLiveKey}", grpKey)
+                                            }.apply()
+                                        }
                                     }
                                 )
                             }

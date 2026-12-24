@@ -1723,7 +1723,12 @@ async function refreshSources() {
     if (livePickerBtn) livePickerBtn.textContent = '暂无直播源 (前往设置导入)';
     livesEl.innerHTML = '<div class="empty-state">尚未导入 IPTV 直播源</div>';
   } else {
-    const activeLiveId = existingLiveIds.has(prevLiveId) ? prevLiveId : state.lives[0].id;
+    let savedLiveId = '';
+    try { savedLiveId = localStorage.getItem('solis_desktop_last_live_id') || ''; } catch (_) {}
+    const activeLiveId = existingLiveIds.has(prevLiveId)
+      ? prevLiveId
+      : (existingLiveIds.has(savedLiveId) ? savedLiveId : state.lives[0].id);
+    try { localStorage.setItem('solis_desktop_last_live_id', activeLiveId); } catch (_) {}
     const syncLivePickerUi = (chosenId) => {
       const cur = state.lives.find((x) => x.id === chosenId) || state.lives[0];
       if (livePickerBtn && cur) {
@@ -1750,6 +1755,7 @@ async function refreshSources() {
         pill.textContent = l.name;
         pill.addEventListener('click', () => {
           liveSel.value = l.id;
+          try { localStorage.setItem('solis_desktop_last_live_id', l.id); } catch (_) {}
           syncLivePickerUi(l.id);
           liveDrawer.classList.add('hidden');
           livePickerBtn?.classList.remove('open');
@@ -1804,8 +1810,12 @@ async function loadLiveChannels() {
   }
   grid.innerHTML = '<div class="empty-state">正在解析直播频道列表...</div>';
   try {
+    try { localStorage.setItem('solis_desktop_last_live_id', liveId); } catch (_) {}
     state.liveChannels = await invoke('live_fetch_channels', { liveId });
-    state.liveGroup = '全部';
+    let savedGrp = '全部';
+    try { savedGrp = localStorage.getItem(`solis_desktop_last_live_group::${liveId}`) || '全部'; } catch (_) {}
+    const validGroups = new Set(['全部', ...state.liveChannels.map((c) => c.group || '默认频道')]);
+    state.liveGroup = validGroups.has(savedGrp) ? savedGrp : '全部';
     renderLiveChannels();
   } catch (err) {
     grid.innerHTML = `<div class="empty-state">拉取直播源失败: ${escapeHtml(String(err))}</div>`;
@@ -1814,23 +1824,46 @@ async function loadLiveChannels() {
 
 function renderLiveChannels() {
   const groupBox = $('live-group-pills');
+  const groupDrawer = $('live-group-drawer');
+  const groupPickerBtn = $('btn-live-group-picker');
   const grid = $('live-channel-grid');
-  if (!groupBox || !grid) return;
-  const groups = ['全部', ...new Set(state.liveChannels.map((c) => c.group || '默认频道'))];
+  if (!grid) return;
+  const groupCounts = new Map();
+  for (const c of state.liveChannels) {
+    const gName = c.group || '默认频道';
+    groupCounts.set(gName, (groupCounts.get(gName) || 0) + 1);
+  }
+  const groups = ['全部', ...groupCounts.keys()];
+  const curLiveId = $('live-source-select')?.value || '';
+  const curGrpCount = state.liveGroup === '全部' ? state.liveChannels.length : (groupCounts.get(state.liveGroup) || 0);
+  if (groupPickerBtn) {
+    const grpLabel = state.liveGroup === '全部' ? '全部频道' : state.liveGroup;
+    groupPickerBtn.textContent = `分组：${grpLabel} (${curGrpCount}) ▾`;
+  }
 
-  const groupFrag = document.createDocumentFragment();
-  groups.forEach((g) => {
-    const btn = document.createElement('button');
-    btn.className = `tab-pill ${state.liveGroup === g ? 'active' : ''}`;
-    btn.textContent = g;
-    btn.addEventListener('click', () => {
-      if (state.liveGroup === g) return;
-      state.liveGroup = g;
-      renderLiveChannels();
+  const targetContainer = groupDrawer || groupBox;
+  if (targetContainer) {
+    const groupFrag = document.createDocumentFragment();
+    groups.forEach((g) => {
+      const cnt = g === '全部' ? state.liveChannels.length : (groupCounts.get(g) || 0);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `live-source-pill ${state.liveGroup === g ? 'active' : ''}`;
+      btn.textContent = `${g === '全部' ? '全部频道' : g} (${cnt})`;
+      btn.addEventListener('click', () => {
+        if (groupDrawer) groupDrawer.classList.add('hidden');
+        groupPickerBtn?.classList.remove('open');
+        if (state.liveGroup === g) return;
+        state.liveGroup = g;
+        if (curLiveId) {
+          try { localStorage.setItem(`solis_desktop_last_live_group::${curLiveId}`, g); } catch (_) {}
+        }
+        renderLiveChannels();
+      });
+      groupFrag.appendChild(btn);
     });
-    groupFrag.appendChild(btn);
-  });
-  groupBox.replaceChildren(groupFrag);
+    targetContainer.replaceChildren(groupFrag);
+  }
 
   const filtered = state.liveGroup === '全部'
     ? state.liveChannels
@@ -4250,9 +4283,34 @@ function bindEvents() {
   $('btn-live-source-picker')?.addEventListener('click', (e) => {
     e.stopPropagation();
     const drawer = $('live-source-drawer');
+    const grpDrawer = $('live-group-drawer');
+    if (grpDrawer) grpDrawer.classList.add('hidden');
+    $('btn-live-group-picker')?.classList.remove('open');
     if (!drawer) return;
     const isNowHidden = drawer.classList.toggle('hidden');
     e.currentTarget.classList.toggle('open', !isNowHidden);
+  });
+  $('btn-live-group-picker')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const drawer = $('live-group-drawer');
+    const srcDrawer = $('live-source-drawer');
+    if (srcDrawer) srcDrawer.classList.add('hidden');
+    $('btn-live-source-picker')?.classList.remove('open');
+    if (!drawer) return;
+    const isNowHidden = drawer.classList.toggle('hidden');
+    e.currentTarget.classList.toggle('open', !isNowHidden);
+  });
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (!t.closest('#live-source-drawer') && !t.closest('#btn-live-source-picker')) {
+      $('live-source-drawer')?.classList.add('hidden');
+      $('btn-live-source-picker')?.classList.remove('open');
+    }
+    if (!t.closest('#live-group-drawer') && !t.closest('#btn-live-group-picker')) {
+      $('live-group-drawer')?.classList.add('hidden');
+      $('btn-live-group-picker')?.classList.remove('open');
+    }
   });
   $('btn-refresh-live')?.addEventListener('click', () => loadLiveChannels());
 

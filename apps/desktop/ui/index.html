@@ -907,16 +907,18 @@
       </section>
 
       <section id="view-live" class="view">
-        <div class="section-header">
-          <div class="section-title-group">
+        <div class="section-header live-header-bar">
+          <div class="section-title-group live-pill-bar">
             <h2>IPTV 直播电视</h2>
             <button id="btn-live-source-picker" class="live-source-picker-pill" type="button" title="点击展开切换直播源">直播源：加载中 ▾</button>
+            <button id="btn-live-group-picker" class="live-source-picker-pill live-group-picker-pill" type="button" title="点击展开切换频道分组">分组：全部频道 ▾</button>
             <select id="live-source-select" class="pill-select hidden" aria-hidden="true"></select>
           </div>
           <button id="btn-refresh-live" class="btn-ghost btn-sm">刷新频道</button>
         </div>
-        <div id="live-source-drawer" class="live-source-drawer hidden"></div>
-        <div id="live-group-pills" class="tab-pills" style="margin-bottom:16px;"></div>
+        <div id="live-source-drawer" class="live-source-drawer live-pill-popover hidden"></div>
+        <div id="live-group-drawer" class="live-source-drawer live-pill-popover hidden"></div>
+        <div id="live-group-pills" class="tab-pills hidden" style="margin-bottom:16px;"></div>
         <div id="live-channel-grid" class="live-grid"></div>
       </section>
     </main>

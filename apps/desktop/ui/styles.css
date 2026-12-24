@@ -6404,3 +6404,30 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   content-visibility: auto;
   contain-intrinsic-size: auto 72px;
 }
+
+/* === 直播双胶囊弹出面板（同步手机端简洁风格） === */
+.live-pill-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.live-group-picker-pill {
+  border-color: rgba(148, 163, 184, 0.35);
+}
+.live-pill-popover {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  margin: 0 0 14px 0;
+  max-height: 280px;
+  overflow-y: auto;
+  border-radius: 16px;
+  background: var(--bg-card, rgba(17, 24, 39, 0.86));
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+}
+.live-pill-popover.hidden {
+  display: none !important;
+}
