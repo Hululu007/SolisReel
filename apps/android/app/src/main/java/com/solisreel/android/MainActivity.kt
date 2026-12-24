@@ -5891,7 +5891,13 @@ fun Media3PlayerOverlay(
     }
 
     DisposableEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            runCatching { activity?.window?.colorMode = ActivityInfo.COLOR_MODE_HDR }
+        }
         onDispose {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                runCatching { activity?.window?.colorMode = ActivityInfo.COLOR_MODE_DEFAULT }
+            }
             if (!incognitoPlay && !session.isLive && session.vodId.isNotBlank()) { val exitPos = engineCurrentPosMs().coerceAtLeast(currentPosMs); val exitDur = engineDurationMs().coerceAtLeast(durationMs); if (resumeAppliedForEp && exitPos > 3_000L && exitDur > 0L) { PlayerPrefs.updateWatchProgress(context, session.sourceKey, session.vodId, exitPos, exitDur); val exitEpName = session.episodes.getOrNull(session.currentIndex)?.name.orEmpty(); val exitEpKey = PlayerPrefs.buildEpisodeProgressKey(session.sourceKey, session.vodId, session.title, exitEpName, session.currentIndex); PlayerPrefs.saveEpisodeProgress(context, exitEpKey, exitPos, exitDur) } }
             runCatching { loudnessEnhancer?.release() }
             runCatching { mpvViewRef?.destroySafe() }
