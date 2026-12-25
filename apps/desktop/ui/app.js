@@ -2219,31 +2219,55 @@ const _homeHeroCarousel = {
   trending: [],
   trendingIndex: 0,
   trendingTimer: null,
+  trendingIdleTimer: null,
   trendingPaused: false,
   trendingWheelAt: 0,
+  trendingHoverIdx: -1,
+  trendingDragOffset: 0,
+  trendingDragSuppressClickUntil: 0,
+  trendingPointerRaf: 0,
+  trendingPointerNx: 0,
+  trendingPointerNy: 0,
 };
 
-function stopHomeHeroCarouselTimer() {
-  if (_homeHeroCarousel.timer) {
-    clearInterval(_homeHeroCarousel.timer);
-    _homeHeroCarousel.timer = null;
-  }
+function stopHomeTrending3dTimer() {
   if (_homeHeroCarousel.trendingTimer) {
     clearInterval(_homeHeroCarousel.trendingTimer);
     _homeHeroCarousel.trendingTimer = null;
   }
+  if (_homeHeroCarousel.trendingIdleTimer) {
+    clearTimeout(_homeHeroCarousel.trendingIdleTimer);
+    _homeHeroCarousel.trendingIdleTimer = null;
+  }
 }
 
-function _applyHomeTrending3d(idx) {
+function stopHomeHeroOnlyTimer() {
+  if (_homeHeroCarousel.timer) {
+    clearInterval(_homeHeroCarousel.timer);
+    _homeHeroCarousel.timer = null;
+  }
+}
+
+function stopHomeHeroCarouselTimer() {
+  stopHomeHeroOnlyTimer();
+  stopHomeTrending3dTimer();
+}
+
+function _applyHomeTrending3d(idx, dragOffsetPx = 0) {
   const host = $('home-hero-carousel');
   const list = _homeHeroCarousel.trending || [];
   const total = list.length;
   if (!host || total === 0) return;
   const nextIdx = ((idx % total) + total) % total;
+  const changed = _homeHeroCarousel.trendingIndex !== nextIdx;
   _homeHeroCarousel.trendingIndex = nextIdx;
 
   const cards = host.querySelectorAll('.trending-3d-card');
   const half = Math.floor(total / 2);
+  const dragShift = Math.max(-120, Math.min(120, Number(dragOffsetPx) || 0));
+  const dragAngle = (dragShift / 120) * 10;
+  const hoverIdx = _homeHeroCarousel.trendingHoverIdx;
+
   cards.forEach((card, i) => {
     let delta = i - nextIdx;
     if (delta > half) delta -= total;
@@ -2275,15 +2299,34 @@ function _applyHomeTrending3d(idx) {
       tx = sign * 620; ty = 16; tz = -240; ry = -sign * 50; sc = 0.50; op = 0; z = 1; br = 0.4; pe = 'none';
     }
 
+    const isSideHover = absD > 0 && absD <= 3 && i === hoverIdx && dragShift === 0;
+    if (isSideHover) {
+      ty -= 10;
+      tz += 38;
+      ry *= 0.65;
+      sc += 0.055;
+      br = Math.min(1.06, br + 0.18);
+      z += 3;
+    }
+
+    const finalTx = tx + dragShift * (absD === 0 ? 0.55 : 0.38);
+    const finalRy = ry + dragAngle * (absD === 0 ? 0.8 : 0.45);
+
     card.classList.toggle('is-active', absD === 0);
+    card.classList.toggle('is-hover-side', isSideHover);
     card.style.zIndex = String(z);
     card.style.opacity = String(op);
     card.style.pointerEvents = pe;
     card.style.filter = `brightness(${br})`;
-    card.style.transform = `translate3d(calc(-50% + ${tx}px), calc(-50% + ${ty}px), ${tz}px) rotateY(${ry}deg) scale(${sc})`;
+    if (absD === 0 && dragShift === 0) {
+      card.style.transform = `translate3d(calc(-50% + ${finalTx}px), calc(-50% + ${ty}px), ${tz}px) rotateX(var(--active-rx, 0deg)) rotateY(var(--active-ry, 0deg)) scale(${sc})`;
+    } else {
+      card.style.transform = `translate3d(calc(-50% + ${finalTx}px), calc(-50% + ${ty}px), ${tz}px) rotateY(${finalRy}deg) scale(${sc})`;
+    }
   });
 
   const cur = list[nextIdx];
+  const capWrap = host.querySelector('.trending-3d-caption');
   const capTitle = host.querySelector('.trending-3d-cap-title');
   const capBadge = host.querySelector('.trending-3d-cap-badge');
   if (capTitle && cur) capTitle.textContent = cur.vod_name || '';
@@ -2291,6 +2334,11 @@ function _applyHomeTrending3d(idx) {
     const r = String(cur.vod_remarks || '').trim();
     capBadge.textContent = r || '热门推荐';
     capBadge.classList.toggle('hidden', !r);
+  }
+  if (changed && capWrap) {
+    capWrap.classList.remove('is-pop');
+    void capWrap.offsetWidth;
+    capWrap.classList.add('is-pop');
   }
 }
 
@@ -2304,7 +2352,24 @@ function startHomeTrending3dTimer() {
   _homeHeroCarousel.trendingTimer = setInterval(() => {
     if (_homeHeroCarousel.trendingPaused || state.currentView !== 'home' || document.hidden) return;
     _applyHomeTrending3d(_homeHeroCarousel.trendingIndex + 1);
-  }, 3600);
+  }, 2800);
+}
+
+function _bumpHomeTrendingActivity(idleDelayMs = 2200) {
+  _homeHeroCarousel.trendingPaused = true;
+  if (_homeHeroCarousel.trendingTimer) {
+    clearInterval(_homeHeroCarousel.trendingTimer);
+    _homeHeroCarousel.trendingTimer = null;
+  }
+  if (_homeHeroCarousel.trendingIdleTimer) {
+    clearTimeout(_homeHeroCarousel.trendingIdleTimer);
+    _homeHeroCarousel.trendingIdleTimer = null;
+  }
+  _homeHeroCarousel.trendingIdleTimer = setTimeout(() => {
+    _homeHeroCarousel.trendingIdleTimer = null;
+    _homeHeroCarousel.trendingPaused = false;
+    startHomeTrending3dTimer();
+  }, idleDelayMs);
 }
 
 function _applyHomeHeroSlide(idx) {
@@ -2330,7 +2395,7 @@ function _applyHomeHeroSlide(idx) {
 }
 
 function startHomeHeroCarouselTimer() {
-  stopHomeHeroCarouselTimer();
+  stopHomeHeroOnlyTimer();
   if (_homeHeroCarousel.items.length <= 1 || _homeHeroCarousel.paused) return;
   if (state.currentView !== 'home' || document.hidden) return;
   _homeHeroCarousel.timer = setInterval(() => {
@@ -2444,7 +2509,7 @@ function renderHomeHeroCarousel(items) {
       <div class="home-section-header">
         <span class="home-section-bar"></span>
         <span class="home-section-title">热播推荐</span>
-        <span class="home-section-sub-hint">点击侧边切换 · 点击居中播放</span>
+        <span class="home-section-sub-hint">无动作自动轮播 · 支持拖拽 / 点击侧边切换</span>
       </div>
       <div class="home-trending-3d-stage">
         <div class="trending-3d-glow"></div>
@@ -2458,6 +2523,7 @@ function renderHomeHeroCarousel(items) {
               <div class="trending-3d-card${idx === 0 ? ' is-active' : ''}" data-trending-idx="${idx}" title="${title}">
                 <div class="trending-3d-poster-wrap">
                   <img class="trending-3d-poster" src="${escapeHtml(pic)}" alt="${title}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+                  <div class="trending-3d-glare"></div>
                   ${remarks ? `<span class="trending-3d-badge">${remarks}</span>` : ''}
                   <div class="trending-3d-play-pill">▶ 立即播放</div>
                 </div>
@@ -2499,11 +2565,12 @@ function renderHomeHeroCarousel(items) {
     host.dataset.heroBound = '1';
     host.addEventListener('mouseenter', () => {
       _homeHeroCarousel.paused = true;
-      stopHomeHeroCarouselTimer();
+      stopHomeHeroOnlyTimer();
     });
     host.addEventListener('mouseleave', () => {
       _homeHeroCarousel.paused = false;
       startHomeHeroCarouselTimer();
+      if (!_homeHeroCarousel.trendingPaused) startHomeTrending3dTimer();
     });
     host.addEventListener('mouseover', (ev) => {
       const railBtn = ev.target && ev.target.closest ? ev.target.closest('[data-hero-rail]') : null;
@@ -2521,15 +2588,21 @@ function renderHomeHeroCarousel(items) {
       if (trendingNav) {
         ev.stopPropagation();
         _applyHomeTrending3d(_homeHeroCarousel.trendingIndex + Number(trendingNav.dataset.trendingNav || 1));
-        startHomeTrending3dTimer();
+        _bumpHomeTrendingActivity(2400);
         return;
       }
       const trendingCard = target.closest('[data-trending-idx]');
       if (trendingCard) {
+        if (Date.now() < (_homeHeroCarousel.trendingDragSuppressClickUntil || 0)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          return;
+        }
         const tIdx = Number(trendingCard.dataset.trendingIdx || -1);
         if (tIdx !== _homeHeroCarousel.trendingIndex) {
+          _homeHeroCarousel.trendingHoverIdx = -1;
           _applyHomeTrending3d(tIdx);
-          startHomeTrending3dTimer();
+          _bumpHomeTrendingActivity(2400);
           return;
         }
         const tItem = (_homeHeroCarousel.trending || [])[tIdx];
@@ -2573,26 +2646,142 @@ function renderHomeHeroCarousel(items) {
       if (!isHorizontal) return;
       ev.preventDefault();
       const now = Date.now();
-      if (now - (_homeHeroCarousel.trendingWheelAt || 0) < 180) return;
+      if (now - (_homeHeroCarousel.trendingWheelAt || 0) < 160) return;
       _homeHeroCarousel.trendingWheelAt = now;
       const dir = (ev.deltaX || ev.deltaY) > 0 ? 1 : -1;
       _applyHomeTrending3d(_homeHeroCarousel.trendingIndex + dir);
-      startHomeTrending3dTimer();
+      _bumpHomeTrendingActivity(2400);
     }, { passive: false });
-    host.addEventListener('mouseover', (ev) => {
+
+    // 3D 舞台鼠标视差倾斜、实时反光、侧边悬停浮起与左键拖拽旋切
+    let dragActive = false;
+    let dragStartX = 0;
+    let dragMoved = false;
+    let dragStage = null;
+    let dragPointerId = null;
+
+    const resetStageParallax = (stage) => {
+      if (!stage) return;
+      stage.classList.remove('is-interacting');
+      stage.style.setProperty('--active-rx', '0deg');
+      stage.style.setProperty('--active-ry', '0deg');
+      stage.style.setProperty('--glare-x', '50%');
+      stage.style.setProperty('--glare-y', '20%');
+      stage.style.setProperty('--glow-x', '50%');
+      const vp = stage.querySelector('.trending-3d-viewport');
+      if (vp) vp.style.perspectiveOrigin = '50% 48%';
+    };
+
+    host.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
       const stage = ev.target && ev.target.closest ? ev.target.closest('.home-trending-3d-stage') : null;
-      if (stage && !_homeHeroCarousel.trendingPaused) {
-        _homeHeroCarousel.trendingPaused = true;
-        if (_homeHeroCarousel.trendingTimer) {
-          clearInterval(_homeHeroCarousel.trendingTimer);
-          _homeHeroCarousel.trendingTimer = null;
+      if (!stage || (ev.target && ev.target.closest && ev.target.closest('.trending-3d-nav'))) return;
+      dragActive = true;
+      dragMoved = false;
+      dragStartX = ev.clientX;
+      dragStage = stage;
+      dragPointerId = ev.pointerId;
+      stage.classList.add('is-dragging');
+      _bumpHomeTrendingActivity(2600);
+    });
+
+    host.addEventListener('pointermove', (ev) => {
+      const stage = dragActive ? dragStage : (ev.target && ev.target.closest ? ev.target.closest('.home-trending-3d-stage') : null);
+      if (!stage) return;
+
+      _bumpHomeTrendingActivity(2200);
+
+      if (dragActive) {
+        const dx = ev.clientX - dragStartX;
+        if (!dragMoved && Math.abs(dx) > 8) {
+          dragMoved = true;
+          try { stage.setPointerCapture(dragPointerId); } catch (_) {}
+        }
+        if (dragMoved) {
+          _applyHomeTrending3d(_homeHeroCarousel.trendingIndex, dx * 0.72);
+          return;
         }
       }
+
+      const rect = stage.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = Math.max(-1, Math.min(1, ((ev.clientX - rect.left) / rect.width) * 2 - 1));
+      const ny = Math.max(-1, Math.min(1, ((ev.clientY - rect.top) / rect.height) * 2 - 1));
+      _homeHeroCarousel.trendingPointerNx = nx;
+      _homeHeroCarousel.trendingPointerNy = ny;
+
+      const hoverCard = ev.target && ev.target.closest ? ev.target.closest('.trending-3d-card') : null;
+      const nextHoverIdx = hoverCard ? Number(hoverCard.dataset.trendingIdx ?? -1) : -1;
+      if (nextHoverIdx !== _homeHeroCarousel.trendingHoverIdx) {
+        _homeHeroCarousel.trendingHoverIdx = nextHoverIdx;
+        _applyHomeTrending3d(_homeHeroCarousel.trendingIndex);
+      }
+
+      if (!_homeHeroCarousel.trendingPointerRaf) {
+        _homeHeroCarousel.trendingPointerRaf = requestAnimationFrame(() => {
+          _homeHeroCarousel.trendingPointerRaf = 0;
+          const liveStage = host.querySelector('.home-trending-3d-stage');
+          if (!liveStage) return;
+          const x = _homeHeroCarousel.trendingPointerNx;
+          const y = _homeHeroCarousel.trendingPointerNy;
+          liveStage.classList.add('is-interacting');
+          liveStage.style.setProperty('--active-rx', `${(-y * 8.5).toFixed(2)}deg`);
+          liveStage.style.setProperty('--active-ry', `${(x * 11.5).toFixed(2)}deg`);
+          liveStage.style.setProperty('--glare-x', `${(50 + x * 42).toFixed(1)}%`);
+          liveStage.style.setProperty('--glare-y', `${(50 + y * 42).toFixed(1)}%`);
+          liveStage.style.setProperty('--glow-x', `${(50 + x * 24).toFixed(1)}%`);
+          const vp = liveStage.querySelector('.trending-3d-viewport');
+          if (vp) {
+            vp.style.perspectiveOrigin = `${(50 + x * 10).toFixed(1)}% ${(48 + y * 7).toFixed(1)}%`;
+          }
+        });
+      }
     });
+
+    const finishDrag = (ev) => {
+      if (!dragActive) return;
+      const stage = dragStage;
+      const dx = ev ? (ev.clientX - dragStartX) : 0;
+      if (stage) {
+        stage.classList.remove('is-dragging');
+        if (dragPointerId !== null) {
+          try { stage.releasePointerCapture(dragPointerId); } catch (_) {}
+        }
+      }
+      dragActive = false;
+      dragStage = null;
+      dragPointerId = null;
+
+      if (dragMoved) {
+        _homeHeroCarousel.trendingDragSuppressClickUntil = Date.now() + 260;
+        if (Math.abs(dx) >= 48) {
+          const steps = Math.max(1, Math.min(3, Math.round(Math.abs(dx) / 110)));
+          _applyHomeTrending3d(_homeHeroCarousel.trendingIndex + (dx < 0 ? steps : -steps), 0);
+        } else {
+          _applyHomeTrending3d(_homeHeroCarousel.trendingIndex, 0);
+        }
+        _bumpHomeTrendingActivity(2200);
+      }
+      dragMoved = false;
+    };
+
+    host.addEventListener('pointerup', finishDrag);
+    host.addEventListener('pointercancel', finishDrag);
+
     host.addEventListener('mouseout', (ev) => {
       const stage = ev.target && ev.target.closest ? ev.target.closest('.home-trending-3d-stage') : null;
       const toStage = ev.relatedTarget && ev.relatedTarget.closest ? ev.relatedTarget.closest('.home-trending-3d-stage') : null;
-      if (stage && !toStage && _homeHeroCarousel.trendingPaused) {
+      if (stage && !toStage) {
+        if (dragActive) finishDrag(ev);
+        resetStageParallax(stage);
+        if (_homeHeroCarousel.trendingHoverIdx !== -1) {
+          _homeHeroCarousel.trendingHoverIdx = -1;
+          _applyHomeTrending3d(_homeHeroCarousel.trendingIndex);
+        }
+        if (_homeHeroCarousel.trendingIdleTimer) {
+          clearTimeout(_homeHeroCarousel.trendingIdleTimer);
+          _homeHeroCarousel.trendingIdleTimer = null;
+        }
         _homeHeroCarousel.trendingPaused = false;
         startHomeTrending3dTimer();
       }
@@ -2607,6 +2796,8 @@ function renderHomeHeroCarousel(items) {
   }
 
   _homeHeroCarousel.trendingIndex = 0;
+  _homeHeroCarousel.trendingHoverIdx = -1;
+  _homeHeroCarousel.trendingPaused = false;
   _applyHomeTrending3d(0);
   startHomeHeroCarouselTimer();
   startHomeTrending3dTimer();
