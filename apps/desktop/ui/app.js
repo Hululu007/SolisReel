@@ -2216,6 +2216,11 @@ const _homeHeroCarousel = {
   index: 0,
   timer: null,
   paused: false,
+  trending: [],
+  trendingIndex: 0,
+  trendingTimer: null,
+  trendingPaused: false,
+  trendingWheelAt: 0,
 };
 
 function stopHomeHeroCarouselTimer() {
@@ -2223,6 +2228,83 @@ function stopHomeHeroCarouselTimer() {
     clearInterval(_homeHeroCarousel.timer);
     _homeHeroCarousel.timer = null;
   }
+  if (_homeHeroCarousel.trendingTimer) {
+    clearInterval(_homeHeroCarousel.trendingTimer);
+    _homeHeroCarousel.trendingTimer = null;
+  }
+}
+
+function _applyHomeTrending3d(idx) {
+  const host = $('home-hero-carousel');
+  const list = _homeHeroCarousel.trending || [];
+  const total = list.length;
+  if (!host || total === 0) return;
+  const nextIdx = ((idx % total) + total) % total;
+  _homeHeroCarousel.trendingIndex = nextIdx;
+
+  const cards = host.querySelectorAll('.trending-3d-card');
+  const half = Math.floor(total / 2);
+  cards.forEach((card, i) => {
+    let delta = i - nextIdx;
+    if (delta > half) delta -= total;
+    if (delta < -half) delta += total;
+    const absD = Math.abs(delta);
+    const sign = delta < 0 ? -1 : 1;
+
+    let tx = 0;
+    let ty = 0;
+    let tz = 0;
+    let ry = 0;
+    let sc = 1;
+    let op = 1;
+    let z = 30;
+    let br = 1;
+    let pe = 'auto';
+
+    if (absD === 0) {
+      tx = 0; ty = -6; tz = 95; ry = 0; sc = 1.06; op = 1; z = 30; br = 1.05;
+    } else if (absD === 1) {
+      tx = sign * 172; ty = 2; tz = 18; ry = -sign * 26; sc = 0.90; op = 0.94; z = 24; br = 0.86;
+    } else if (absD === 2) {
+      tx = sign * 322; ty = 6; tz = -58; ry = -sign * 36; sc = 0.78; op = 0.78; z = 18; br = 0.72;
+    } else if (absD === 3) {
+      tx = sign * 448; ty = 10; tz = -128; ry = -sign * 42; sc = 0.68; op = 0.56; z = 12; br = 0.58;
+    } else if (absD === 4) {
+      tx = sign * 552; ty = 14; tz = -188; ry = -sign * 46; sc = 0.58; op = 0.30; z = 6; br = 0.45;
+    } else {
+      tx = sign * 620; ty = 16; tz = -240; ry = -sign * 50; sc = 0.50; op = 0; z = 1; br = 0.4; pe = 'none';
+    }
+
+    card.classList.toggle('is-active', absD === 0);
+    card.style.zIndex = String(z);
+    card.style.opacity = String(op);
+    card.style.pointerEvents = pe;
+    card.style.filter = `brightness(${br})`;
+    card.style.transform = `translate3d(calc(-50% + ${tx}px), calc(-50% + ${ty}px), ${tz}px) rotateY(${ry}deg) scale(${sc})`;
+  });
+
+  const cur = list[nextIdx];
+  const capTitle = host.querySelector('.trending-3d-cap-title');
+  const capBadge = host.querySelector('.trending-3d-cap-badge');
+  if (capTitle && cur) capTitle.textContent = cur.vod_name || '';
+  if (capBadge && cur) {
+    const r = String(cur.vod_remarks || '').trim();
+    capBadge.textContent = r || '热门推荐';
+    capBadge.classList.toggle('hidden', !r);
+  }
+}
+
+function startHomeTrending3dTimer() {
+  if (_homeHeroCarousel.trendingTimer) {
+    clearInterval(_homeHeroCarousel.trendingTimer);
+    _homeHeroCarousel.trendingTimer = null;
+  }
+  if ((_homeHeroCarousel.trending || []).length <= 1 || _homeHeroCarousel.trendingPaused) return;
+  if (state.currentView !== 'home' || document.hidden) return;
+  _homeHeroCarousel.trendingTimer = setInterval(() => {
+    if (_homeHeroCarousel.trendingPaused || state.currentView !== 'home' || document.hidden) return;
+    _applyHomeTrending3d(_homeHeroCarousel.trendingIndex + 1);
+  }, 3600);
 }
 
 function _applyHomeHeroSlide(idx) {
@@ -2362,22 +2444,33 @@ function renderHomeHeroCarousel(items) {
       <div class="home-section-header">
         <span class="home-section-bar"></span>
         <span class="home-section-title">热播推荐</span>
+        <span class="home-section-sub-hint">点击侧边切换 · 点击居中播放</span>
       </div>
-      <div class="home-trending-row">
-        ${trendingItems.map((it, idx) => {
-          const pic = proxyPosterUrl(it.vod_pic || '');
-          const title = escapeHtml(it.vod_name || '');
-          const remarks = escapeHtml(it.vod_remarks || '');
-          return `
-            <div class="home-trending-card" data-trending-idx="${idx}">
-              <div class="home-trending-poster-wrap">
-                <img class="home-trending-poster" src="${escapeHtml(pic)}" alt="${title}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
-                ${remarks ? `<span class="home-trending-badge">${remarks}</span>` : ''}
+      <div class="home-trending-3d-stage">
+        <div class="trending-3d-glow"></div>
+        <button type="button" class="trending-3d-nav prev" data-trending-nav="-1" aria-label="上一部">‹</button>
+        <div class="trending-3d-viewport">
+          ${trendingItems.map((it, idx) => {
+            const pic = proxyPosterUrl(it.vod_pic || '');
+            const title = escapeHtml(it.vod_name || '');
+            const remarks = escapeHtml(it.vod_remarks || '');
+            return `
+              <div class="trending-3d-card${idx === 0 ? ' is-active' : ''}" data-trending-idx="${idx}" title="${title}">
+                <div class="trending-3d-poster-wrap">
+                  <img class="trending-3d-poster" src="${escapeHtml(pic)}" alt="${title}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+                  ${remarks ? `<span class="trending-3d-badge">${remarks}</span>` : ''}
+                  <div class="trending-3d-play-pill">▶ 立即播放</div>
+                </div>
+                <div class="trending-3d-title">${title}</div>
               </div>
-              <div class="home-trending-title">${title}</div>
-            </div>
-          `;
-        }).join('')}
+            `;
+          }).join('')}
+        </div>
+        <button type="button" class="trending-3d-nav next" data-trending-nav="1" aria-label="下一部">›</button>
+        <div class="trending-3d-caption">
+          <span class="trending-3d-cap-title">${escapeHtml(trendingItems[0]?.vod_name || '')}</span>
+          <span class="trending-3d-cap-badge${trendingItems[0]?.vod_remarks ? '' : ' hidden'}">${escapeHtml(trendingItems[0]?.vod_remarks || '')}</span>
+        </div>
       </div>
     `
     : '';
@@ -2424,9 +2517,21 @@ function renderHomeHeroCarousel(items) {
     host.addEventListener('click', (ev) => {
       const target = ev.target;
       if (!target || !target.closest) return;
+      const trendingNav = target.closest('[data-trending-nav]');
+      if (trendingNav) {
+        ev.stopPropagation();
+        _applyHomeTrending3d(_homeHeroCarousel.trendingIndex + Number(trendingNav.dataset.trendingNav || 1));
+        startHomeTrending3dTimer();
+        return;
+      }
       const trendingCard = target.closest('[data-trending-idx]');
       if (trendingCard) {
         const tIdx = Number(trendingCard.dataset.trendingIdx || -1);
+        if (tIdx !== _homeHeroCarousel.trendingIndex) {
+          _applyHomeTrending3d(tIdx);
+          startHomeTrending3dTimer();
+          return;
+        }
         const tItem = (_homeHeroCarousel.trending || [])[tIdx];
         _openHomeHeroItem(tItem);
         return;
@@ -2461,13 +2566,50 @@ function renderHomeHeroCarousel(items) {
         _openHomeHeroItem(_homeHeroCarousel.items[idx]);
       }
     });
+    host.addEventListener('wheel', (ev) => {
+      const stage = ev.target && ev.target.closest ? ev.target.closest('.home-trending-3d-stage') : null;
+      if (!stage) return;
+      const isHorizontal = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) || ev.shiftKey;
+      if (!isHorizontal) return;
+      ev.preventDefault();
+      const now = Date.now();
+      if (now - (_homeHeroCarousel.trendingWheelAt || 0) < 180) return;
+      _homeHeroCarousel.trendingWheelAt = now;
+      const dir = (ev.deltaX || ev.deltaY) > 0 ? 1 : -1;
+      _applyHomeTrending3d(_homeHeroCarousel.trendingIndex + dir);
+      startHomeTrending3dTimer();
+    }, { passive: false });
+    host.addEventListener('mouseover', (ev) => {
+      const stage = ev.target && ev.target.closest ? ev.target.closest('.home-trending-3d-stage') : null;
+      if (stage && !_homeHeroCarousel.trendingPaused) {
+        _homeHeroCarousel.trendingPaused = true;
+        if (_homeHeroCarousel.trendingTimer) {
+          clearInterval(_homeHeroCarousel.trendingTimer);
+          _homeHeroCarousel.trendingTimer = null;
+        }
+      }
+    });
+    host.addEventListener('mouseout', (ev) => {
+      const stage = ev.target && ev.target.closest ? ev.target.closest('.home-trending-3d-stage') : null;
+      const toStage = ev.relatedTarget && ev.relatedTarget.closest ? ev.relatedTarget.closest('.home-trending-3d-stage') : null;
+      if (stage && !toStage && _homeHeroCarousel.trendingPaused) {
+        _homeHeroCarousel.trendingPaused = false;
+        startHomeTrending3dTimer();
+      }
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) stopHomeHeroCarouselTimer();
-      else startHomeHeroCarouselTimer();
+      else {
+        startHomeHeroCarouselTimer();
+        startHomeTrending3dTimer();
+      }
     });
   }
 
+  _homeHeroCarousel.trendingIndex = 0;
+  _applyHomeTrending3d(0);
   startHomeHeroCarouselTimer();
+  startHomeTrending3dTimer();
 }
 
 function renderPosterGrid(container, items, emptyText = '暂无内容', append = false) {

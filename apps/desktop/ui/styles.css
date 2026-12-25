@@ -6832,3 +6832,189 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   cursor: grabbing !important;
   transition: transform 0.1s ease, box-shadow 0.1s ease !important;
 }
+
+/* ===== 首页「热播推荐」3D CoverFlow 立体轮播舞台 ===== */
+.home-section-sub-hint {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary, rgba(148, 163, 184, 0.78));
+}
+.home-trending-3d-stage {
+  position: relative;
+  width: 100%;
+  height: 306px;
+  margin: 4px 0 10px 0;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+  background:
+    radial-gradient(ellipse 60% 70% at 50% 42%, rgba(14, 165, 233, 0.16), transparent 72%),
+    radial-gradient(ellipse 50% 60% at 50% 95%, rgba(99, 102, 241, 0.14), transparent 70%),
+    var(--bg-card, rgba(15, 23, 42, 0.62));
+  user-select: none;
+}
+.trending-3d-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  width: 460px;
+  height: 44px;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at center, rgba(56, 189, 248, 0.28) 0%, transparent 72%);
+  filter: blur(12px);
+  pointer-events: none;
+}
+.trending-3d-viewport {
+  position: relative;
+  width: 100%;
+  height: 266px;
+  perspective: 1150px;
+  perspective-origin: 50% 48%;
+  transform-style: preserve-3d;
+}
+.trending-3d-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 164px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transform-style: preserve-3d;
+  will-change: transform, opacity, filter;
+  transition:
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 420ms ease,
+    filter 380ms ease;
+}
+.trending-3d-poster-wrap {
+  position: relative;
+  width: 164px;
+  height: 226px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  background: rgba(15, 23, 42, 0.82);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.48);
+  transition: border-color 260ms ease, box-shadow 260ms ease;
+}
+.trending-3d-card.is-active .trending-3d-poster-wrap {
+  border-color: rgba(56, 189, 248, 0.85);
+  box-shadow:
+    0 24px 48px rgba(0, 0, 0, 0.62),
+    0 0 28px rgba(14, 165, 233, 0.36);
+}
+.trending-3d-poster {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.trending-3d-badge {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fef08a;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(250, 204, 21, 0.38);
+  backdrop-filter: blur(8px);
+  max-width: calc(100% - 16px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trending-3d-play-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%) translateY(8px);
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  box-shadow: 0 6px 18px rgba(14, 165, 233, 0.45);
+  opacity: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+.trending-3d-card.is-active:hover .trending-3d-play-pill {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.trending-3d-title {
+  display: none;
+}
+.trending-3d-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+  max-width: 70%;
+}
+.trending-3d-cap-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trending-3d-cap-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #38bdf8;
+  background: rgba(14, 165, 233, 0.16);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.trending-3d-cap-badge.hidden {
+  display: none;
+}
+.trending-3d-nav {
+  position: absolute;
+  top: 46%;
+  transform: translateY(-50%);
+  z-index: 45;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-size: 24px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 160ms ease, background 160ms ease, border-color 160ms ease;
+}
+.trending-3d-nav:hover {
+  background: rgba(14, 165, 233, 0.85);
+  border-color: rgba(255, 255, 255, 0.55);
+  transform: translateY(-50%) scale(1.08);
+}
+.trending-3d-nav.prev { left: 16px; }
+.trending-3d-nav.next { right: 16px; }
