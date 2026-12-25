@@ -375,9 +375,15 @@ fun isAudioMusicSource(
     val cleanG = g.replace(Regex("^\\[[^\\]]+\\]\\s*"), "").trim()
     val cleanN = n.replace(Regex("^\\[[^\\]]+\\]\\s*"), "").trim()
     if (cleanG == "音乐音源" || cleanG.startsWith("音乐·") || cleanG.startsWith("music·") ||
-        cleanG.contains("洛雪") || cleanG.contains("落雪") || cleanN.contains("洛雪") || cleanN.contains("落雪") ||
-        cleanG.contains("音源") || cleanN.contains("音源") ||
-        cleanG.startsWith("lx-") || cleanG.startsWith("lx_") || cleanG.contains("lxmusic") ||
+        cleanG.contains("洛雪音乐") || cleanG.contains("落雪音乐") || cleanG.contains("音源") ||
+        cleanG.startsWith("lx-") || cleanG.startsWith("lx_") || cleanG.contains("lxmusic")
+    ) return true
+    // 排除影视/TVBox 订阅中名称恰好含“落雪/洛雪”的非音乐站点（如「落雪|软件」「落雪|影视」等）
+    val nonMusicTokens = listOf("软件", "影视", "短剧", "动漫", "小说", "漫画", "磁力", "网盘", "听书", "直播", "电视", "游戏", "工具", "壁纸")
+    if (nonMusicTokens.any { cleanN.contains(it) }) return false
+    if (cleanN.contains("洛雪音乐") || cleanN.contains("落雪音乐") ||
+        cleanN.contains("洛雪兼容") || cleanN.contains("落雪兼容") ||
+        cleanN.contains("音源") ||
         cleanN.startsWith("lx-") || cleanN.startsWith("lx_") || cleanN.contains("lxmusic")
     ) return true
     return false
