@@ -479,6 +479,9 @@ function activateSettingsTab(tabName, recordHistory = false) {
       p.classList.add(fx);
     }
   });
+  if (typeof window.syncSettingsCustomSelects === 'function') {
+    window.syncSettingsCustomSelects();
+  }
   updateGlobalBackBar();
 }
 
@@ -6185,6 +6188,9 @@ document.querySelectorAll('[data-player-btn]').forEach((cb) => {
 const key = cb.dataset.playerBtn;
 if (key) cb.checked = btns[key] !== false;
 });
+if (typeof window.syncSettingsCustomSelects === 'function') {
+  window.syncSettingsCustomSelects();
+}
 };
 
 state.windowPrefs = { mode: 'remember', width: 1360, height: 840, maximized: false };
@@ -10540,6 +10546,132 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
         }
       });
     }
+
+    // 设置页原生 <select.pill-select> 统一升级为纯 DOM 浮层胶囊下拉菜单，彻底规避 Windows WebView2 原生弹窗失效
+    (() => {
+      let activeMenu = null;
+      let activeBtn = null;
+
+      const closeMenu = () => {
+        if (activeMenu) {
+          activeMenu.remove();
+          activeMenu = null;
+        }
+        if (activeBtn) {
+          activeBtn.classList.remove('open');
+          activeBtn.setAttribute('aria-expanded', 'false');
+          activeBtn = null;
+        }
+      };
+
+      const syncOne = (sel) => {
+        const btn = sel && sel._srCustomBtn;
+        if (!btn) return;
+        const opt = sel.options[sel.selectedIndex] || sel.options[0];
+        const lbl = btn.querySelector('.sr-cselect-label');
+        if (lbl) lbl.textContent = opt ? opt.textContent : '';
+        btn.disabled = Boolean(sel.disabled);
+      };
+
+      const openMenu = (sel, btn) => {
+        if (activeBtn === btn) {
+          closeMenu();
+          return;
+        }
+        closeMenu();
+
+        const menu = document.createElement('div');
+        menu.className = 'sr-cselect-menu';
+        const curVal = sel.value;
+        Array.from(sel.options).forEach((opt) => {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'sr-cselect-opt' + (opt.value === curVal ? ' active' : '');
+          item.textContent = opt.textContent;
+          item.disabled = Boolean(opt.disabled);
+          item.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (sel.value !== opt.value) {
+              sel.value = opt.value;
+              syncOne(sel);
+              sel.dispatchEvent(new Event('change', { bubbles: true }));
+            } else {
+              syncOne(sel);
+            }
+            closeMenu();
+          });
+          menu.appendChild(item);
+        });
+
+        document.body.appendChild(menu);
+        const rect = btn.getBoundingClientRect();
+        const menuW = Math.max(rect.width, 180);
+        menu.style.minWidth = `${Math.round(menuW)}px`;
+        const maxLeft = Math.max(12, window.innerWidth - menuW - 12);
+        const left = Math.min(Math.max(12, rect.left), maxLeft);
+        const menuH = Math.min(menu.scrollHeight || 240, 290);
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        const openUp = spaceBelow < Math.min(menuH, 160) && rect.top > spaceBelow;
+        menu.style.left = `${Math.round(left)}px`;
+        if (openUp) {
+          menu.style.top = `${Math.max(12, Math.round(rect.top - menuH - 6))}px`;
+        } else {
+          menu.style.top = `${Math.round(rect.bottom + 6)}px`;
+        }
+
+        btn.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
+        activeMenu = menu;
+        activeBtn = btn;
+
+        const actOpt = menu.querySelector('.sr-cselect-opt.active');
+        if (actOpt) actOpt.scrollIntoView({ block: 'nearest' });
+      };
+
+      const enhanceSettingsSelects = () => {
+        const root = $('view-settings');
+        if (!root) return;
+        root.querySelectorAll('select.pill-select').forEach((sel) => {
+          if (sel._srCustomBtn) {
+            syncOne(sel);
+            return;
+          }
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'sr-cselect-btn' + (sel.classList.contains('pill-select-sm') ? ' sm' : '');
+          btn.setAttribute('aria-haspopup', 'listbox');
+          btn.setAttribute('aria-expanded', 'false');
+          btn.innerHTML = '<span class="sr-cselect-label"></span><span class="sr-cselect-arrow">▾</span>';
+          sel.classList.add('sr-cselect-native');
+          sel.tabIndex = -1;
+          sel._srCustomBtn = btn;
+          sel.parentNode.insertBefore(btn, sel.nextSibling);
+          syncOne(sel);
+
+          btn.addEventListener('click', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            openMenu(sel, btn);
+          });
+          sel.addEventListener('change', () => syncOne(sel));
+        });
+      };
+
+      document.addEventListener('click', (ev) => {
+        if (!activeMenu) return;
+        if (activeMenu.contains(ev.target) || (activeBtn && activeBtn.contains(ev.target))) return;
+        closeMenu();
+      });
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && activeMenu) closeMenu();
+      });
+      window.addEventListener('resize', closeMenu);
+      $('view-settings')?.addEventListener('scroll', closeMenu, { passive: true });
+
+      window.syncSettingsCustomSelects = enhanceSettingsSelects;
+      enhanceSettingsSelects();
+      setTimeout(enhanceSettingsSelects, 500);
+    })();
 
     // Windows 音乐中心安卓同款快捷推荐胶囊绑定
     document.querySelectorAll('#music-hub-quick-tags .music-quick-pill').forEach((btn) => {
