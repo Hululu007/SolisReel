@@ -6871,22 +6871,19 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
     opacity 320ms ease,
     filter 260ms ease;
 }
+#view-home {
+  contain: layout style;
+}
 .trending-3d-glow {
   position: absolute;
   left: var(--glow-x, 50%);
-  bottom: 24px;
-  width: 480px;
-  height: 48px;
+  bottom: 20px;
+  width: 460px;
+  height: 52px;
   transform: translateX(-50%);
-  background: radial-gradient(ellipse at center, rgba(56, 189, 248, 0.32) 0%, transparent 72%);
-  filter: blur(14px);
+  background: radial-gradient(ellipse at center, rgba(56, 189, 248, 0.28) 0%, rgba(14, 165, 233, 0.1) 46%, transparent 74%);
   pointer-events: none;
   transition: left 220ms ease-out;
-  animation: trendingGlowPulse 4.6s ease-in-out infinite;
-}
-@keyframes trendingGlowPulse {
-  0%, 100% { opacity: 0.72; transform: translateX(-50%) scaleX(0.96); }
-  50% { opacity: 1; transform: translateX(-50%) scaleX(1.06); }
 }
 .trending-3d-viewport {
   position: relative;
@@ -6908,11 +6905,10 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   gap: 8px;
   cursor: pointer;
   transform-style: preserve-3d;
-  will-change: transform, opacity, filter;
   transition:
-    transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 420ms ease,
-    filter 380ms ease;
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 360ms ease,
+    filter 320ms ease;
 }
 .trending-3d-poster-wrap {
   position: relative;
@@ -6974,9 +6970,8 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   font-size: 11px;
   font-weight: 700;
   color: #fef08a;
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(250, 204, 21, 0.38);
-  backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(250, 204, 21, 0.42);
   max-width: calc(100% - 16px);
   white-space: nowrap;
   overflow: hidden;
@@ -7017,9 +7012,8 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   gap: 8px;
   padding: 4px 16px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.68);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(12px);
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   max-width: 70%;
 }
 .trending-3d-caption.is-pop {
@@ -7059,8 +7053,7 @@ body.is-fullscreen #music-visual-stage .music-lyric-placeholder,
   height: 40px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(15, 23, 42, 0.62);
-  backdrop-filter: blur(10px);
+  background: rgba(15, 23, 42, 0.78);
   color: #ffffff;
   font-size: 24px;
   line-height: 1;

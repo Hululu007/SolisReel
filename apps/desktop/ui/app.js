@@ -479,11 +479,6 @@ function activateSettingsTab(tabName, recordHistory = false) {
       p.classList.add(fx);
     }
   });
-  if (actualView === 'home') {
-    if (typeof startHomeHeroCarouselTimer === 'function') startHomeHeroCarouselTimer();
-  } else {
-    if (typeof stopHomeHeroCarouselTimer === 'function') stopHomeHeroCarouselTimer();
-  }
   updateGlobalBackBar();
 }
 
@@ -631,6 +626,13 @@ function switchView(viewName, opts = {}) {
   }
   if (topAddSubBtn) topAddSubBtn.classList.toggle('hidden', isMusicView);
   if (topImportMusicBtn) topImportMusicBtn.classList.toggle('hidden', !isMusicView);
+
+  if (actualView === 'home') {
+    if (typeof startHomeHeroCarouselTimer === 'function') startHomeHeroCarouselTimer();
+    if (typeof startHomeTrending3dTimer === 'function') startHomeTrending3dTimer();
+  } else {
+    if (typeof stopHomeHeroCarouselTimer === 'function') stopHomeHeroCarouselTimer();
+  }
 
   if (actualView === 'settings' && !fromBack) {
     showSettingsOverview();
@@ -2239,6 +2241,10 @@ function stopHomeTrending3dTimer() {
     clearTimeout(_homeHeroCarousel.trendingIdleTimer);
     _homeHeroCarousel.trendingIdleTimer = null;
   }
+  if (_homeHeroCarousel.trendingPointerRaf) {
+    cancelAnimationFrame(_homeHeroCarousel.trendingPointerRaf);
+    _homeHeroCarousel.trendingPointerRaf = 0;
+  }
 }
 
 function stopHomeHeroOnlyTimer() {
@@ -2314,10 +2320,11 @@ function _applyHomeTrending3d(idx, dragOffsetPx = 0) {
 
     card.classList.toggle('is-active', absD === 0);
     card.classList.toggle('is-hover-side', isSideHover);
+    card.style.visibility = absD >= 5 ? 'hidden' : 'visible';
     card.style.zIndex = String(z);
     card.style.opacity = String(op);
     card.style.pointerEvents = pe;
-    card.style.filter = `brightness(${br})`;
+    card.style.filter = absD === 0 ? '' : `brightness(${br})`;
     if (absD === 0 && dragShift === 0) {
       card.style.transform = `translate3d(calc(-50% + ${finalTx}px), calc(-50% + ${ty}px), ${tz}px) rotateX(var(--active-rx, 0deg)) rotateY(var(--active-ry, 0deg)) scale(${sc})`;
     } else {
@@ -2385,11 +2392,18 @@ function _applyHomeHeroSlide(idx) {
   host.querySelectorAll('.hero-carousel-dot').forEach((dot, i) => {
     dot.classList.toggle('active', i === nextIdx);
   });
+  const rail = host.querySelector('.hero-carousel-rail');
   host.querySelectorAll('.hero-rail-item').forEach((row, i) => {
     const isAct = i === nextIdx;
     row.classList.toggle('active', isAct);
-    if (isAct && typeof row.scrollIntoView === 'function') {
-      try { row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); } catch (_) {}
+    if (isAct && rail && rail.scrollHeight > rail.clientHeight + 2) {
+      const top = row.offsetTop;
+      const bottom = top + row.offsetHeight;
+      if (top < rail.scrollTop) {
+        rail.scrollTop = Math.max(0, top - 6);
+      } else if (bottom > rail.scrollTop + rail.clientHeight) {
+        rail.scrollTop = bottom - rail.clientHeight + 6;
+      }
     }
   });
 }
@@ -10453,16 +10467,25 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
     });
     _updateDesktopPlayModeBtn();
 
-    // Next 分组设置页卡片点击与返回绑定
-    document.querySelectorAll('[data-next-settings-target]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = btn.dataset.nextSettingsTarget;
-        if (target) activateSettingsTab(target, false);
+    // Next 分组设置页卡片点击与返回绑定（事件委托，防止重渲染或时机问题导致点击失效）
+    const settingsView = $('view-settings');
+    if (settingsView && !settingsView.dataset.nextDelegated) {
+      settingsView.dataset.nextDelegated = '1';
+      settingsView.addEventListener('click', (ev) => {
+        const backBtn = ev.target && ev.target.closest ? ev.target.closest('#btn-settings-next-back') : null;
+        if (backBtn) {
+          ev.preventDefault();
+          showSettingsOverview();
+          return;
+        }
+        const rowBtn = ev.target && ev.target.closest ? ev.target.closest('[data-next-settings-target]') : null;
+        if (rowBtn) {
+          ev.preventDefault();
+          const target = rowBtn.dataset.nextSettingsTarget;
+          if (target) activateSettingsTab(target, false);
+        }
       });
-    });
-    $('btn-settings-next-back')?.addEventListener('click', () => {
-      showSettingsOverview();
-    });
+    }
 
     // Windows 音乐中心安卓同款快捷推荐胶囊绑定
     document.querySelectorAll('#music-hub-quick-tags .music-quick-pill').forEach((btn) => {
