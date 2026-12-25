@@ -1033,7 +1033,17 @@ fun MusicPlayerScreen(
                                 tvControlTick += 1
                                 return@onPreviewKeyEvent true
                             }
-                            Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
+                            Key.DirectionLeft -> {
+                                MusicPlaybackManager.skipPrevious()
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionRight -> {
+                                MusicPlaybackManager.skipNext()
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionDown -> {
+                                showTvControls = true
+                                tvControlTick += 1
                                 return@onPreviewKeyEvent true
                             }
                             else -> {}
