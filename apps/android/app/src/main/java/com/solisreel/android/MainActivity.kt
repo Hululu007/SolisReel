@@ -3534,10 +3534,9 @@ fun LiveScreen(
     }
     val currentSourceLabel = sourceItems.firstOrNull { it.first.key == selectedLiveKey }?.second ?: "选择直播源"
 
-    val normLiveName: (String) -> String = remember {
-        val routeSuffixRegex = Regex("\\s*[\\(（]线路\\d+[\\)）]$")
-        { raw -> raw.trim().replace(routeSuffixRegex, "").trim().ifBlank { raw.trim() } }
-    }
+    val routeSuffixRegex = remember { Regex("\\s*[\\(（]线路\\d+[\\)）]$") }
+    fun normLiveName(raw: String): String =
+        raw.trim().replace(routeSuffixRegex, "").trim().ifBlank { raw.trim() }
     val uniqueByGroup = remember(channels) {
         channels.distinctBy { "${it.group.ifBlank { "默认分组" }}::${normLiveName(it.name)}" }
     }
