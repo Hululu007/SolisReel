@@ -2239,7 +2239,11 @@ function _applyHomeHeroSlide(idx) {
     dot.classList.toggle('active', i === nextIdx);
   });
   host.querySelectorAll('.hero-rail-item').forEach((row, i) => {
-    row.classList.toggle('active', i === nextIdx);
+    const isAct = i === nextIdx;
+    row.classList.toggle('active', isAct);
+    if (isAct && typeof row.scrollIntoView === 'function') {
+      try { row.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); } catch (_) {}
+    }
   });
 }
 
@@ -2281,7 +2285,7 @@ function renderHomeHeroCarousel(items) {
         if (!it || !it.vod_name || it.vod_tag === 'folder' || it.action) return false;
         return Boolean(String(it.vod_pic || '').trim());
       });
-  const heroItems = validItems.slice(0, 5);
+  const heroItems = validItems.slice(0, 10);
   const trendingItems = validItems.length > 1 ? validItems.slice(1, 13) : [];
 
   _homeHeroCarousel.items = heroItems;
