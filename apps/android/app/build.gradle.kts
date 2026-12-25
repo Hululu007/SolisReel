@@ -120,12 +120,12 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material:material-icons-extended")
 
-    implementation("androidx.media3:media3-exoplayer:1.5.0")
-    implementation("androidx.media3:media3-exoplayer-hls:1.5.0")
-    implementation("androidx.media3:media3-exoplayer-dash:1.5.0")
-    implementation("androidx.media3:media3-exoplayer-rtsp:1.5.0")
-    implementation("androidx.media3:media3-ui:1.5.0")
-    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+    implementation("androidx.media3:media3-exoplayer:1.9.5")
+    implementation("androidx.media3:media3-exoplayer-hls:1.9.5")
+    implementation("androidx.media3:media3-exoplayer-dash:1.9.5")
+    implementation("androidx.media3:media3-exoplayer-rtsp:1.9.5")
+    implementation("androidx.media3:media3-ui:1.9.5")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
     implementation("io.github.abdallahmehiz:mpv-android-lib:0.1.12")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
