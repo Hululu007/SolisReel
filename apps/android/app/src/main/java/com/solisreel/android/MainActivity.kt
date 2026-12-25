@@ -2557,7 +2557,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                         )
                                     }
                                 } else {
-                                    val routeGridCols = if (TvMode.isTv(context)) 3 else 2
+                                    val routeGridCols = if (TvMode.isWideRailLayout(context)) 3 else 2
                                     LazyVerticalGrid(
                                         columns = GridCells.Fixed(routeGridCols),
                                         modifier = Modifier
@@ -6234,11 +6234,12 @@ fun Media3PlayerOverlay(
             mpvPendingHeaders = headerMap.toMap()
             mpvPendingStartMs = initialResumeMs
             val isTvPlayer = TvMode.isTv(context)
+            val isCarPlayer = TvMode.isCar(context)
             val preferDv = isLikelyDolbyVision || detectedDolbyVisionStream
             val preferSwForLiveOnTv = isTvPlayer && session.isLive
             mpvDecodeMode = when {
                 preferSwForLiveOnTv -> "sw"
-                preferDv && isTvPlayer -> "hw_copy"
+                preferDv && (isTvPlayer || isCarPlayer) -> "hw_copy"
                 preferDv -> "sw"
                 else -> "hw"
             }

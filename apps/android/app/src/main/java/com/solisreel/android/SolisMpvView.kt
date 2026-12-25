@@ -52,6 +52,7 @@ class SolisMpvView @JvmOverloads constructor(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val isTvDevice: Boolean by lazy { com.solisreel.android.tv.TvMode.isTv(context) }
+    private val isCarDevice: Boolean by lazy { com.solisreel.android.tv.TvMode.isCar(context) }
     var listener: Listener? = null
 
     @Volatile private var initialized = false
@@ -324,6 +325,10 @@ class SolisMpvView @JvmOverloads constructor(
         } else {
             mpv.setOptionString("tone-mapping", "auto")
             mpv.setOptionString("hdr-compute-peak", "yes")
+            if (isCarDevice) {
+                mpv.setOptionString("opengl-pbo", "yes")
+                mpv.setOptionString("gpu-shader-cache", "yes")
+            }
         }
         mpv.setOptionString("force-seekable", "yes")
         mpv.setOptionString("stream-lavf-o", "reconnect=1,reconnect_on_network_error=1,reconnect_delay_max=5")
@@ -391,7 +396,7 @@ class SolisMpvView @JvmOverloads constructor(
         if (values.none { isDolbyVisionValue(it) }) return
         if (userManuallySelectedDecode) return
         // TV 端使用 mediacodec-copy（硬解+DV原色映射）兼顾 4K 流畅度与色彩准确；手机端保持原策略
-        val targetMode = if (isTvDevice) "hw_copy" else "sw"
+        val targetMode = if (isTvDevice || isCarDevice) "hw_copy" else "sw"
         if (decodeMode == targetMode) return
         decodeMode = targetMode
         runCatching {
