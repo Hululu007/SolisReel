@@ -725,6 +725,7 @@ fun SolisMainApp(
     var bgScrimAlpha by remember { mutableStateOf(SolisBgPrefs.getBgScrimAlpha(context)) }
     val scope = rememberCoroutineScope()
     var showQuickSubDialog by remember { mutableStateOf(false) }
+    var showMediaServerDialog by remember { mutableStateOf(false) }
     var quickSubName by remember { mutableStateOf("") }
     var quickSubUrl by remember { mutableStateOf("") }
     var importingQuickSub by remember { mutableStateOf(false) }
@@ -804,7 +805,7 @@ quickPendingLocal = Pair(displayName, resolvedPath)
     }
 
     var tvLastBackPressMs by remember { mutableStateOf(0L) }
-    val tvHasFullOverlay = activeDetail != null || activePlayer != null || showMusicHub || showMusicPlayer || showQuickSubDialog
+    val tvHasFullOverlay = activeDetail != null || activePlayer != null || showMusicHub || showMusicPlayer || showQuickSubDialog || showMediaServerDialog
     BackHandler(enabled = TvMode.isTv(context) && !tvHasFullOverlay) {
         when {
             showHomeSearchOverlay -> showHomeSearchOverlay = false
@@ -1334,6 +1335,16 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedButton(
+                        enabled = !importingQuickSub,
+                        onClick = {
+                            showQuickSubDialog = false
+                            showMediaServerDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth().tvFocusHighlight()
+                    ) {
+                        Text("连接 Emby / Jellyfin / WebDAV 私人媒体库")
+                    }
                 }
             },
             confirmButton = {
@@ -1409,6 +1420,15 @@ quickPendingLocal = Pair(displayName, resolvedPath)
                         Text("取消")
                     }
                 }
+            }
+        )
+    }
+    if (showMediaServerDialog) {
+        MediaServerAddDialog(
+            onDismiss = { showMediaServerDialog = false },
+            onAdded = { _ ->
+                showMediaServerDialog = false
+                homeRefreshTick++
             }
         )
     }
@@ -4627,6 +4647,17 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             }
         }
         val isTvSettingsSub = remember { TvMode.isTv(context) || TvMode.isCar(context) }
+        var showSettingsMediaServerDialog by remember { mutableStateOf(false) }
+        if (showSettingsMediaServerDialog) {
+            MediaServerAddDialog(
+                onDismiss = { showSettingsMediaServerDialog = false },
+                onAdded = { _ ->
+                    showSettingsMediaServerDialog = false
+                    managerRefreshKey++
+                    onSourcesUpdated()
+                }
+            )
+        }
         if (sourceSubTab == 0) {
             if (!isTvSettingsSub) {
             OutlinedTextField(
@@ -4680,6 +4711,12 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
             ) {
                 Text("从本地文件导入视频源")
             }
+            OutlinedButton(
+                onClick = { showSettingsMediaServerDialog = true },
+                modifier = Modifier.fillMaxWidth().tvFocusHighlight()
+            ) {
+                Text("连接 Emby / Jellyfin / WebDAV 私人媒体库")
+            }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             } else {
                 Text(
@@ -4687,6 +4724,12 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                OutlinedButton(
+                    onClick = { showSettingsMediaServerDialog = true },
+                    modifier = Modifier.fillMaxWidth().tvFocusHighlight()
+                ) {
+                    Text("连接 Emby / Jellyfin / WebDAV 私人媒体库")
+                }
             }
             SubscriptionManagerSection(
                 refreshKey = managerRefreshKey,
@@ -9626,4 +9669,174 @@ private fun StartupUpdateChecker() {
             onDismiss = { pendingVer = null }
         )
     }
+}
+
+@Composable
+private fun MediaServerAddDialog(
+    onDismiss: () -> Unit,
+    onAdded: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var kind by remember { mutableStateOf("emby") }
+    var name by remember { mutableStateOf("") }
+    var serverUrl by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf("") }
+    var connecting by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val kinds = listOf(
+        "emby" to "Emby",
+        "jellyfin" to "Jellyfin",
+        "webdav" to "WebDAV"
+    )
+
+    AlertDialog(
+        onDismissRequest = { if (!connecting) onDismiss() },
+        title = { Text("连接私人媒体库") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    kinds.forEach { (k, label) ->
+                        val active = kind == k
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable(enabled = !connecting) {
+                                    kind = k
+                                    errorMsg = null
+                                }
+                                .tvFocusHighlight()
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("显示名称（可选，留空自动识别）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it; errorMsg = null },
+                    label = {
+                        Text(
+                            if (kind == "webdav") "WebDAV 目录地址（如 https://dav.example.com/movies）"
+                            else "服务器地址（如 http://192.168.1.10:8096）"
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = {
+                        Text(
+                            if (kind == "webdav") "用户名（公开目录可留空）"
+                            else "用户名（使用 API Key 时可留空）"
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("密码（可选）") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (kind != "webdav") {
+                    OutlinedTextField(
+                        value = apiKey,
+                        onValueChange = { apiKey = it },
+                        label = { Text("API Key（可选，填写后免账号密码）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (!errorMsg.isNullOrBlank()) {
+                    Text(
+                        text = errorMsg ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !connecting && serverUrl.isNotBlank(),
+                onClick = {
+                    scope.launch {
+                        connecting = true
+                        errorMsg = null
+                        try {
+                            val res = withContext(Dispatchers.IO) {
+                                SolisNative.call(
+                                    "add_media_server",
+                                    JSONObject().apply {
+                                        put("kind", kind)
+                                        put("server_url", serverUrl.trim())
+                                        if (name.isNotBlank()) put("name", name.trim())
+                                        if (username.isNotBlank()) put("username", username.trim())
+                                        if (password.isNotEmpty()) put("password", password)
+                                        if (kind != "webdav" && apiKey.isNotBlank()) put("api_key", apiKey.trim())
+                                    }
+                                ) as? JSONObject
+                            }
+                            val addedName = res?.optString("name", "").orEmpty().ifBlank { kind.uppercase() }
+                            val addedId = res?.optString("id", "").orEmpty()
+                            Toast.makeText(
+                                context,
+                                "已连接私人媒体库：$addedName",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            onAdded(addedId)
+                        } catch (e: Exception) {
+                            errorMsg = e.message ?: "连接失败，请检查地址与凭据"
+                        } finally {
+                            connecting = false
+                        }
+                    }
+                },
+                modifier = Modifier.tvFocusHighlight()
+            ) {
+                Text(if (connecting) "连接测试中..." else "连接并添加")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !connecting,
+                onClick = onDismiss,
+                modifier = Modifier.tvFocusHighlight()
+            ) {
+                Text("取消")
+            }
+        }
+    )
 }

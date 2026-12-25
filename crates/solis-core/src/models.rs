@@ -43,10 +43,17 @@ impl SourceSite {
         self.source_type.starts_with("spider_")
     }
 
+    pub fn is_media_server(&self) -> bool {
+        matches!(
+            self.source_type.as_str(),
+            "emby" | "jellyfin" | "webdav"
+        )
+    }
+
     pub fn is_direct_http(&self) -> bool {
         matches!(
             self.source_type.as_str(),
-            "maccms_v10" | "maccms_xml" | "tvbox_t4"
+            "maccms_v10" | "maccms_xml" | "tvbox_t4" | "emby" | "jellyfin" | "webdav"
         )
     }
 }

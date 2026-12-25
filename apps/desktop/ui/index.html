@@ -684,6 +684,7 @@
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="py">本地 Python 爬虫</button>
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="jar">本地 JAR 爬虫</button>
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="all">任意本地源文件</button>
+                <button id="btn-open-media-server-modal" type="button" class="btn-gold btn-sm">+ 连接 Emby / Jellyfin / WebDAV</button>
               </div>
               <div id="sub-local-btns-music" class="btn-row hidden">
                 <button type="button" class="btn-glass btn-sm" data-local-source-kind="js" data-music-import="1">选择本地洛雪 .js / .zip 音源</button>
@@ -1013,6 +1014,41 @@
       <button id="music-mini-toggle" type="button" class="music-mini-btn primary" title="播放 / 暂停">⏸</button>
       <button id="music-mini-next" type="button" class="music-mini-btn" title="下一曲">⏭</button>
       <button id="music-mini-close" type="button" class="music-mini-btn close" title="停止并关闭音乐">✕</button>
+    </div>
+  </div>
+
+  <div id="media-server-modal" class="site-modal hidden" aria-hidden="true">
+    <div id="media-server-backdrop" class="site-modal-backdrop"></div>
+    <div class="site-modal-sheet" role="dialog" aria-modal="true" aria-labelledby="media-server-title" style="max-width:520px;">
+      <div class="site-modal-header">
+        <h3 id="media-server-title">连接私人媒体库（Emby / Jellyfin / WebDAV）</h3>
+        <button id="btn-close-media-server" type="button" class="icon-btn-sm" title="关闭">✕</button>
+      </div>
+      <div class="drive-modal-body" style="display:flex;flex-direction:column;gap:10px;">
+        <p class="drive-modal-hint" style="margin:0;">支持直连 Emby、Jellyfin 媒体服务器（账号密码或 API Key）以及 WebDAV / Alist / OpenList 目录（支持 .strm 透传与直链原画播放）。</p>
+        <div class="inline-form-row">
+          <select id="ms-kind-select" class="pill-select" style="min-width:140px;">
+            <option value="emby">Emby</option>
+            <option value="jellyfin">Jellyfin</option>
+            <option value="webdav">WebDAV</option>
+          </select>
+          <input id="ms-name-input" type="text" class="input-pill" placeholder="显示名称（可选，留空自动识别）" />
+        </div>
+        <input id="ms-url-input" type="text" class="input-pill" placeholder="服务器地址（如 http://192.168.1.10:8096）" />
+        <div class="inline-form-row">
+          <input id="ms-user-input" type="text" class="input-pill" placeholder="用户名（API Key 或公开目录可留空）" />
+          <input id="ms-pass-input" type="password" class="input-pill" placeholder="密码（可选）" />
+        </div>
+        <input id="ms-apikey-input" type="text" class="input-pill" placeholder="API Key（可选，Emby / Jellyfin 填写后可免账号密码）" />
+        <p id="ms-error-msg" class="drive-modal-hint hidden" style="color:#ff6b6b;margin:0;"></p>
+      </div>
+      <div class="drive-modal-footer">
+        <span class="site-count-sub">凭据仅保存在本机</span>
+        <div class="drive-modal-footer-right">
+          <button id="btn-ms-cancel" type="button" class="btn-ghost btn-sm">取消</button>
+          <button id="btn-ms-connect" type="button" class="btn-gold btn-sm">连接并添加</button>
+        </div>
+      </div>
     </div>
   </div>
 

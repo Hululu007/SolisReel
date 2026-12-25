@@ -690,7 +690,17 @@ async fn player_play(
         let parses = state.core.store.list_parses().await;
         let mut resolved_via_parses = false;
         if let Some(src) = sources.iter().find(|s| s.id == req.source_id) {
-            if src.source_type == "tvbox_t4" {
+            if src.is_media_server() {
+                resolved_via_parses = true;
+                if let Ok(resolved) =
+                    cms::resolve_media_server_play(&state.core.client, src, &req.url).await
+                {
+                    req.url = resolved.url;
+                    for (k, v) in resolved.headers {
+                        req.custom_headers.entry(k).or_insert(v);
+                    }
+                }
+            } else if src.source_type == "tvbox_t4" {
                 if let Ok(resolved) =
                     cms::resolve_t4_play(&state.core.client, src, &req.route_name, &req.url).await
                 {
@@ -4213,7 +4223,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             drive_qr_poll,
             open_drive_login_window,
             save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component, install_runtime_component,
-            get_app_version, get_desktop_window_prefs, save_desktop_window_prefs, get_current_window_size, fetch_douban_meta, decode_heic_to_data_url, check_app_update, download_and_install_update, open_external_url, get_lx_update_alerts, download_music_track, open_music_download_dir,
+            get_app_version, get_desktop_window_prefs, save_desktop_window_prefs, get_current_window_size, fetch_douban_meta, decode_heic_to_data_url, check_app_update, download_and_install_update, open_external_url, get_lx_update_alerts, add_media_server, download_music_track, open_music_download_dir,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| {
@@ -4729,6 +4739,42 @@ async fn download_music_track(
         size_bytes: total_bytes,
         quality: actual_quality,
     })
+}
+
+#[tauri::command]
+async fn add_media_server(
+    state: State<'_, AppState>,
+    kind: String,
+    server_url: String,
+    name: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+    api_key: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let site = solis_core::media_server::connect_and_build_source(
+        &state.core.client,
+        &kind,
+        name.as_deref(),
+        &server_url,
+        username.as_deref(),
+        password.as_deref(),
+        api_key.as_deref(),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    let added_id = site.id.clone();
+    let added_name = site.name.clone();
+    state
+        .core
+        .store
+        .upsert_sources(vec![site])
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "ok": true,
+        "id": added_id,
+        "name": added_name,
+    }))
 }
 
 #[tauri::command]

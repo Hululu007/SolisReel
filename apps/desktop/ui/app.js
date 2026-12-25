@@ -882,6 +882,12 @@ function getSourceTypeMeta(sourceType) {
       return { label: 'CAT', cls: 'js' };
     case 'tvbox_t4':
       return { label: 'T4', cls: 't4' };
+    case 'emby':
+      return { label: 'Emby', cls: 't4' };
+    case 'jellyfin':
+      return { label: 'Jellyfin', cls: 't4' };
+    case 'webdav':
+      return { label: 'WebDAV', cls: 't4' };
     default:
       return { label: 'CMS', cls: 'cms' };
   }
@@ -892,6 +898,7 @@ const SOURCE_TYPE_TABS = [
   { key: 'jar', label: 'JAR 蜘蛛' },
   { key: 'js', label: 'JS / 猫爪' },
   { key: 'py', label: 'Python 源' },
+  { key: 'media_server', label: '私有媒体库' },
   { key: 'cms', label: '采集 / T4' },
 ];
 
@@ -905,6 +912,10 @@ function getSourceTypeBucket(sourceType) {
       return 'js';
     case 'spider_py':
       return 'py';
+    case 'emby':
+    case 'jellyfin':
+    case 'webdav':
+      return 'media_server';
     default:
       return 'cms';
   }
@@ -913,7 +924,7 @@ function getSourceTypeBucket(sourceType) {
 function renderSourceTypeTabs(container, sources, activeType, onSelect) {
   if (!container) return;
   container.innerHTML = '';
-  const counts = { all: sources.length, jar: 0, js: 0, py: 0, cms: 0 };
+  const counts = { all: sources.length, jar: 0, js: 0, py: 0, media_server: 0, cms: 0 };
   sources.forEach((s) => {
     const bucket = getSourceTypeBucket(s.source_type);
     counts[bucket] = (counts[bucket] || 0) + 1;
@@ -4568,6 +4579,102 @@ function bindEvents() {
       }
     });
   });
+
+  (() => {
+    const modal = $('media-server-modal');
+    const openBtn = $('btn-open-media-server-modal');
+    const closeBtn = $('btn-close-media-server');
+    const cancelBtn = $('btn-ms-cancel');
+    const backdrop = $('media-server-backdrop');
+    const connectBtn = $('btn-ms-connect');
+    const kindSel = $('ms-kind-select');
+    const nameInput = $('ms-name-input');
+    const urlInput = $('ms-url-input');
+    const userInput = $('ms-user-input');
+    const passInput = $('ms-pass-input');
+    const apiKeyInput = $('ms-apikey-input');
+    const errEl = $('ms-error-msg');
+    if (!modal || !openBtn || !connectBtn) return;
+
+    const syncKindUi = () => {
+      const k = kindSel?.value || 'emby';
+      const isDav = k === 'webdav';
+      if (apiKeyInput) apiKeyInput.classList.toggle('hidden', isDav);
+      if (urlInput) {
+        urlInput.placeholder = isDav
+          ? 'WebDAV 目录地址（如 https://dav.example.com/movies）'
+          : '服务器地址（如 http://192.168.1.10:8096）';
+      }
+      if (userInput) {
+        userInput.placeholder = isDav
+          ? '用户名（公开目录可留空）'
+          : '用户名（API Key 登录可留空）';
+      }
+    };
+    const openModal = () => {
+      if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+      syncKindUi();
+      modal.classList.remove('hidden');
+      modal.setAttribute('aria-hidden', 'false');
+      urlInput?.focus();
+    };
+    const closeModal = () => {
+      modal.classList.add('hidden');
+      modal.setAttribute('aria-hidden', 'true');
+    };
+    kindSel?.addEventListener('change', syncKindUi);
+    openBtn.addEventListener('click', openModal);
+    closeBtn?.addEventListener('click', closeModal);
+    cancelBtn?.addEventListener('click', closeModal);
+    backdrop?.addEventListener('click', closeModal);
+    connectBtn.addEventListener('click', async () => {
+      const kind = (kindSel?.value || 'emby').trim();
+      const serverUrl = (urlInput?.value || '').trim();
+      const name = (nameInput?.value || '').trim() || null;
+      const username = (userInput?.value || '').trim() || null;
+      const password = (passInput?.value || '') || null;
+      const apiKey = kind === 'webdav' ? null : ((apiKeyInput?.value || '').trim() || null);
+      if (!serverUrl) {
+        if (errEl) { errEl.textContent = '请输入服务器地址'; errEl.classList.remove('hidden'); }
+        return;
+      }
+      connectBtn.disabled = true;
+      connectBtn.textContent = '连接测试中...';
+      if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+      try {
+        const res = await invoke('add_media_server', {
+          kind,
+          serverUrl,
+          name,
+          username,
+          password,
+          apiKey,
+        });
+        const addedName = res?.name || kind.toUpperCase();
+        if (nameInput) nameInput.value = '';
+        if (urlInput) urlInput.value = '';
+        if (userInput) userInput.value = '';
+        if (passInput) passInput.value = '';
+        if (apiKeyInput) apiKeyInput.value = '';
+        closeModal();
+        await refreshSources();
+        if (res?.id) {
+          state.homeSourceKey = res.id;
+        }
+        await loadHomeGrid();
+        showImportDiag(true, `已连接私人媒体库：${addedName}`);
+        showToast(`已连接私人媒体库：${addedName}`, 4200);
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = `连接失败：${err}`;
+          errEl.classList.remove('hidden');
+        }
+      } finally {
+        connectBtn.disabled = false;
+        connectBtn.textContent = '连接并添加';
+      }
+    });
+  })();
 
   $('live-source-select')?.addEventListener('change', () => loadLiveChannels());
   $('btn-live-source-picker')?.addEventListener('click', (e) => {

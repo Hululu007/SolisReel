@@ -2200,6 +2200,9 @@ fn parse_cms_json_value(body: &str) -> Result<Value> {
 
 /// 获取单个源首页分类标签与推荐列表（支持 MacCMS JSON/XML 与 TVBox T4）
 pub async fn fetch_home_bundle(client: &Client, source: &SourceSite, page: u32) -> Result<HomeBundle> {
+    if source.is_media_server() {
+        return crate::media_server::fetch_home_bundle(client, source).await;
+    }
     if source.is_spider() {
         return Err(anyhow!(
             "源「{}」为 {} 蜘蛛源，需接入对应本地运行组件后使用",
@@ -2269,6 +2272,9 @@ pub async fn fetch_category(
     type_id: &str,
     page: u32,
 ) -> Result<Vec<VodItem>> {
+    if source.is_media_server() {
+        return crate::media_server::fetch_category(client, source, type_id, page).await;
+    }
     if source.is_spider() {
         return Err(anyhow!(
             "源「{}」为 {} 蜘蛛源，需接入对应本地运行组件后使用",
@@ -2308,6 +2314,9 @@ fn detail_cache_put(key: String, detail: VodDetail) { if let Ok(mut cache) = det
 
 /// 获取单个影视详情及多线路选集（支持 MacCMS JSON/XML 与 TVBox T4）
 pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) -> Result<VodDetail> {
+    if source.is_media_server() {
+        return crate::media_server::fetch_detail(client, source, vod_id).await;
+    }
     if source.is_spider() {
         return Err(anyhow!(
             "源「{}」为 {} 蜘蛛源，需接入对应本地运行组件后使用",
@@ -2379,6 +2388,14 @@ fn extract_headers_from_json(val: Option<&Value>) -> HashMap<String, String> {
 }
 
 /// TVBox T4 远程播放二次解析 (`{api}?play={id}&flag={route}`)
+pub async fn resolve_media_server_play(
+    client: &Client,
+    source: &SourceSite,
+    raw_url: &str,
+) -> Result<ResolvedStream> {
+    crate::media_server::resolve_play(client, source, raw_url).await
+}
+
 pub async fn resolve_t4_play(
     client: &Client,
     source: &SourceSite,
@@ -2954,6 +2971,52 @@ pub async fn search_concurrent(
         handles.push(tokio::spawn(async move {
             let _permit = sem.acquire_owned().await.ok();
             let started = Instant::now();
+            if source.is_media_server() {
+                let res = tokio::time::timeout(
+                    timeout_dur,
+                    crate::media_server::search_single(&client, &source, &kw),
+                )
+                .await;
+                let latency = started.elapsed().as_millis() as u64;
+                return match res {
+                    Ok(Ok(items)) => {
+                        let count = items.len();
+                        (
+                            items,
+                            SourceHealth {
+                                source_id: source.id,
+                                source_name: source.name,
+                                ok: true,
+                                latency_ms: latency,
+                                count,
+                                error: None,
+                            },
+                        )
+                    }
+                    Ok(Err(e)) => (
+                        Vec::new(),
+                        SourceHealth {
+                            source_id: source.id,
+                            source_name: source.name,
+                            ok: false,
+                            latency_ms: latency,
+                            count: 0,
+                            error: Some(e.to_string()),
+                        },
+                    ),
+                    Err(_) => (
+                        Vec::new(),
+                        SourceHealth {
+                            source_id: source.id,
+                            source_name: source.name,
+                            ok: false,
+                            latency_ms: latency,
+                            count: 0,
+                            error: Some("搜索超时".to_string()),
+                        },
+                    ),
+                };
+            }
             let req_url = if source.source_type == "tvbox_t4" {
                 build_cms_url(&source, &[("wd", &kw), ("pg", "1")])
             } else {

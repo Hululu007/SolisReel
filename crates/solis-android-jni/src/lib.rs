@@ -763,7 +763,18 @@ let cms_fut = cms::search_concurrent(&core.client, &sources, keyword, settings.s
             let mut err_msg: Option<String> = None;
 
             if let Some(src) = src {
-                if src.source_type == "tvbox_t4" {
+                if src.is_media_server() {
+                    match cms::resolve_media_server_play(&core.client, src, url).await {
+                        Ok(resolved) => {
+                            resolved_url = resolved.url;
+                            headers = resolved.headers;
+                        }
+                        Err(e) => {
+                            core.logs.push("error", "android.jni", format!("resolve_play media_server error: source={} err={e}", source_id.unwrap_or("")));
+                            err_msg = Some(e.to_string());
+                        }
+                    }
+                } else if src.source_type == "tvbox_t4" {
                     match
                         cms::resolve_t4_play(&core.client, src, route_name, url).await
                     {
@@ -987,6 +998,33 @@ let cms_fut = cms::search_concurrent(&core.client, &sources, keyword, settings.s
             Ok(json!({ "ok": true }))
         }
 
+        "add_media_server" => {
+            let kind = req_str(&payload, "kind")?;
+            let server_url = req_str(&payload, "server_url")
+                .or_else(|_| req_str(&payload, "url"))?;
+            let name = opt_str(&payload, "name");
+            let username = opt_str(&payload, "username");
+            let password = opt_str(&payload, "password");
+            let api_key = opt_str(&payload, "api_key").or_else(|| opt_str(&payload, "apiKey"));
+            let site = solis_core::media_server::connect_and_build_source(
+                &core.client,
+                kind,
+                name,
+                server_url,
+                username,
+                password,
+                api_key,
+            )
+            .await?;
+            let added_name = site.name.clone();
+            let added_id = site.id.clone();
+            core.store.upsert_sources(vec![site]).await?;
+            Ok(json!({
+                "ok": true,
+                "id": added_id,
+                "name": added_name,
+            }))
+        }
         "list_runtime_components" => {
             let sources = core.store.list_sources().await;
             let bridges = core.spider.inspect_components();
