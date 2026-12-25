@@ -1839,11 +1839,11 @@ function renderLiveChannels() {
     const map = new Map();
     for (const c of list) {
       const gName = (c.group || '默认频道').trim() || '默认频道';
-      const cName = (c.name || '').trim();
+      const cName = (c.name || '').trim().replace(/\s*[（(]线路\d+[）)]$/, '').trim();
       const key = byNameOnly ? cName : `${gName}::${cName}`;
       const existing = map.get(key);
       if (!existing) {
-        map.set(key, { ...c, group: gName, _routeCount: 1, _backups: [c] });
+        map.set(key, { ...c, name: cName || (c.name || '').trim(), group: gName, _routeCount: 1, _backups: [c] });
       } else {
         const dupUrl = existing._backups.some((b) => b.url === c.url && (b.ua || '') === (c.ua || ''));
         if (!dupUrl) {

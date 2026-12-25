@@ -3534,14 +3534,18 @@ fun LiveScreen(
     }
     val currentSourceLabel = sourceItems.firstOrNull { it.first.key == selectedLiveKey }?.second ?: "选择直播源"
 
+    val normLiveName: (String) -> String = remember {
+        val routeSuffixRegex = Regex("\\s*[\\(（]线路\\d+[\\)）]$")
+        { raw -> raw.trim().replace(routeSuffixRegex, "").trim().ifBlank { raw.trim() } }
+    }
     val uniqueByGroup = remember(channels) {
-        channels.distinctBy { "${it.group.ifBlank { "默认分组" }}::${it.name.trim()}" }
+        channels.distinctBy { "${it.group.ifBlank { "默认分组" }}::${normLiveName(it.name)}" }
     }
     val uniqueAll = remember(channels) {
-        channels.distinctBy { it.name.trim() }
+        channels.distinctBy { normLiveName(it.name) }
     }
     val channelRouteCounts = remember(channels) {
-        channels.groupingBy { it.name.trim() }.eachCount()
+        channels.groupingBy { normLiveName(it.name) }.eachCount()
     }
     val groups = uniqueByGroup.map { it.group.ifBlank { "默认分组" } }.distinct()
     val groupCounts = uniqueByGroup.groupingBy { it.group.ifBlank { "默认分组" } }.eachCount()
@@ -3778,13 +3782,13 @@ fun LiveScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val targetName = channel.name.trim()
+                            val targetName = normLiveName(channel.name)
                             val sameGroupBackups = channels.filter {
-                                it !== channel && it.name.trim() == targetName &&
+                                it !== channel && normLiveName(it.name) == targetName &&
                                     it.group == channel.group && (it.url != channel.url || it.ua != channel.ua)
                             }
                             val otherGroupBackups = channels.filter {
-                                it !== channel && it.name.trim() == targetName &&
+                                it !== channel && normLiveName(it.name) == targetName &&
                                     it.group != channel.group && (it.url != channel.url || it.ua != channel.ua)
                             }
                             onPlayChannel(channel, sameGroupBackups + otherGroupBackups, globalLiveUa, channels)
@@ -3798,8 +3802,8 @@ fun LiveScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(channel.name, fontWeight = FontWeight.Medium)
-                            val routeCnt = channelRouteCounts[channel.name.trim()] ?: 1
+                            Text(normLiveName(channel.name), fontWeight = FontWeight.Medium)
+                            val routeCnt = channelRouteCounts[normLiveName(channel.name)] ?: 1
                             val subLabel = listOfNotNull(
                                 channel.group.takeIf { it.isNotBlank() },
                                 if (routeCnt > 1) "${routeCnt}路备源" else null
@@ -5713,7 +5717,7 @@ fun Media3PlayerOverlay(
     var seekPreviewMs by remember { mutableStateOf(0L) }
     val exoPlayer = remember {
         val loadControl = if (session.isLive) {
-            androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(4_000, 15_000, 400, 1_200).setPrioritizeTimeOverSizeThresholds(true).build()
+            androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(12_000, 30_000, 350, 1_500).setPrioritizeTimeOverSizeThresholds(true).build()
         } else {
             androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 1_000, 4_000).setPrioritizeTimeOverSizeThresholds(true).build()
         }
@@ -8458,9 +8462,9 @@ private const val LIVE_DEAD_HOST_TTL_MS = 10 * 60 * 1000L
 
 private val liveProbeHttpClient: OkHttpClient by lazy {
     val builder = OkHttpClient.Builder()
-        .connectTimeout(2000L, TimeUnit.MILLISECONDS)
-        .readTimeout(2500L, TimeUnit.MILLISECONDS)
-        .callTimeout(3200L, TimeUnit.MILLISECONDS)
+        .connectTimeout(1400L, TimeUnit.MILLISECONDS)
+        .readTimeout(1800L, TimeUnit.MILLISECONDS)
+        .callTimeout(2400L, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
     runCatching {
@@ -8645,6 +8649,11 @@ private fun probeLiveCandidate(candidate: LivePlaybackCandidate): LiveProbeResul
                 )
             }
 
+            if (trimmedHead.startsWith("#EXTM3U", ignoreCase = true) &&
+                headText.contains("#EXT-X-ENDLIST", ignoreCase = true)
+            ) {
+                return LiveProbeResult(ok = false, candidate = candidate, httpCode = code)
+            }
             val detectedMime = when {
                 trimmedHead.startsWith("#EXTM3U", ignoreCase = true) ||
                     ct.contains("mpegurl") ||
@@ -8679,6 +8688,13 @@ private fun probeFirstWorkingLiveCandidate(
     val indexed = (startIndex until candidates.size).map { idx -> idx to candidates[idx] }
     if (indexed.size == 1) {
         val (idx, cand) = indexed[0]
+        val lowPath = cand.url.substringBefore('?').lowercase()
+        val isDirectStream = (lowPath.endsWith(".m3u8") || lowPath.endsWith(".ts") || lowPath.endsWith(".flv")) &&
+            !cand.url.contains("ottiptv.cc", ignoreCase = true)
+        if (isDirectStream) {
+            val fastMime = if (lowPath.endsWith(".m3u8")) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else cand.forcedMimeType
+            return Triple(idx, cand.copy(forcedMimeType = fastMime), true)
+        }
         val probe = probeLiveCandidate(cand)
         return Triple(idx, probe.candidate, probe.ok || probe.isWebPage)
     }

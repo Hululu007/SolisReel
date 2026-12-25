@@ -2784,17 +2784,10 @@ pub fn parse_live_channels(raw: &str, default_ua: Option<&str>) -> Vec<LiveChann
             } else if !l.is_empty() {
                 // 兼容 TVBox TXT 同一频道多路备源：`CCTV1,http://a.m3u8#http://b.m3u8`
                 let parts: Vec<&str> = split_tvbox_multi_urls(r);
-                let mut added_idx = 0usize;
                 for part in parts {
                     if let Some((clean_url, final_ua)) = normalize_live_stream_entry(part, ua_opt.clone()) {
-                        added_idx += 1;
-                        let ch_name = if added_idx == 1 {
-                            l.to_string()
-                        } else {
-                            format!("{l} (线路{added_idx})")
-                        };
                         channels.push(LiveChannel {
-                            name: ch_name,
+                            name: l.to_string(),
                             group: current_group.clone(),
                             url: clean_url,
                             logo: String::new(),

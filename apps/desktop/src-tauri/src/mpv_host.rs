@@ -1300,8 +1300,9 @@ impl MpvHost {
             inst.set_prop_str("interpolation", "no");
             inst.set_prop_str("video-sync", "audio");
             inst.set_prop_str("deinterlace", "auto");
-            inst.set_prop_str("demuxer-lavf-probesize", "524288");
-            inst.set_prop_str("demuxer-lavf-analyzeduration", "0.8");
+            inst.set_prop_str("demuxer-lavf-probesize", "262144");
+            inst.set_prop_str("demuxer-lavf-analyzeduration", "0.5");
+            inst.set_prop_str("demuxer-readahead-secs", "20");
             inst.set_prop_str("cache-pause-wait", "0.5");
             inst.set_prop_str("network-timeout", "8");
             // 央视/地方台 HLS 与 FLV 直播流常含非对齐/隔行/动态码率切换，D3D11VA auto-copy 易出现纯绿屏或顶部彩色花屏；
