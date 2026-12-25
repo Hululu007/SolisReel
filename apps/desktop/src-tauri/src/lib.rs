@@ -3890,9 +3890,23 @@ async fn report_sniffed_url(
     }
 
     let store_path = resolve_store_path();
+    let mut core_opt = None;
+    let mut last_init_err = String::new();
+    for attempt in 1..=5 {
+        match rt.block_on(SolisCore::init(&store_path)) {
+            Ok(c) => {
+                core_opt = Some(c);
+                break;
+            }
+            Err(e) => {
+                last_init_err = format!("{e:#}");
+                tracing::warn!("SolisCore 初始化第 {attempt}/5 次失败，350ms 后重试: {last_init_err}");
+                std::thread::sleep(std::time::Duration::from_millis(350));
+            }
+        }
+    }
     let core = Arc::new(
-        rt.block_on(SolisCore::init(&store_path))
-            .expect("初始化 SolisCore 失败"),
+        core_opt.unwrap_or_else(|| panic!("初始化 SolisCore 失败: {last_init_err}")),
     );
     let initial_settings = rt.block_on(core.store.get_settings());
 let mut initial_settings = initial_settings;
@@ -4068,6 +4082,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
                 };
             }
             tauri::WindowEvent::Destroyed => {
+                sniffer::close_live_webview(window.app_handle());
                 let state = window.state::<AppState>();
                 state.mpv.stop();
                 #[cfg(windows)]
@@ -4076,6 +4091,11 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
                         mpv_host::destroy_child_hwnd(hwnd);
                     }
                 };
+                // 延迟 80ms 强制结束进程，彻底释放 WebView2 EBWebView 目录锁与后台线程，防止立即重启时闪退
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(80));
+                    std::process::exit(0);
+                });
             }
             tauri::WindowEvent::Moved(_) => {
                 #[cfg(windows)]
