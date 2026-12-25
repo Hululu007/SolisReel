@@ -4185,7 +4185,7 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             drive_qr_poll,
             open_drive_login_window,
             save_settings, list_runtime_components, register_runtime_bridge, start_runtime_component, stop_runtime_component, install_runtime_component,
-            get_app_version, get_desktop_window_prefs, save_desktop_window_prefs, get_current_window_size, fetch_douban_meta, decode_heic_to_data_url, check_app_update, download_and_install_update, open_external_url, download_music_track, open_music_download_dir,
+            get_app_version, get_desktop_window_prefs, save_desktop_window_prefs, get_current_window_size, fetch_douban_meta, decode_heic_to_data_url, check_app_update, download_and_install_update, open_external_url, get_lx_update_alerts, download_music_track, open_music_download_dir,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|err| {
@@ -4701,6 +4701,31 @@ async fn download_music_track(
         size_bytes: total_bytes,
         quality: actual_quality,
     })
+}
+
+#[tauri::command]
+async fn get_lx_update_alerts(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let Some(base) = state.core.spider.get_bridge("js") else {
+        return Ok(serde_json::json!({ "alerts": [] }));
+    };
+    let endpoint = format!("{}/lx_update_alerts", base.trim_end_matches('/'));
+    match state
+        .core
+        .client
+        .get(&endpoint)
+        .timeout(std::time::Duration::from_secs(3))
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {
+            let val = resp
+                .json::<serde_json::Value>()
+                .await
+                .unwrap_or_else(|_| serde_json::json!({ "alerts": [] }));
+            Ok(val)
+        }
+        _ => Ok(serde_json::json!({ "alerts": [] })),
+    }
 }
 
 #[tauri::command]

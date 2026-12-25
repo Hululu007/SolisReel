@@ -1457,6 +1457,18 @@ async function tryLoadLxMusicSpider(localPath, code) {
       if (eventName === EVENT_NAMES.inited) {
         initedSources = data?.sources || {};
         resolveInit(initedSources);
+      } else if (eventName === EVENT_NAMES.updateAlert) {
+        try {
+          const log = String(data?.log || '').trim();
+          const updateUrl = String(data?.updateUrl || '').trim();
+          const name = String(data?.name || meta.name || '落雪音源').trim();
+          const version = String(data?.version || meta.version || '').trim();
+          if (log || updateUrl) {
+            const key = `${name}|${version}|${updateUrl}|${log.slice(0, 64)}`;
+            globalThis.__solisLxUpdateAlerts = globalThis.__solisLxUpdateAlerts || new Map();
+            globalThis.__solisLxUpdateAlerts.set(key, { key, name, version, log, updateUrl, ts: Date.now() });
+          }
+        } catch {}
       }
       return Promise.resolve();
     },
@@ -3523,6 +3535,11 @@ const server = http.createServer(async (req, res) => {
   const url = (req.url || '').split('?')[0];
   if (req.method === 'GET' && url === '/health') {
     return sendJson(res, 200, { ok: true, kind: 'js', catpaw: true, version: process.version });
+  }
+  if (req.method === 'GET' && url === '/lx_update_alerts') {
+    const map = globalThis.__solisLxUpdateAlerts;
+    const alerts = map ? Array.from(map.values()) : [];
+    return sendJson(res, 200, { ok: true, alerts });
   }
   if (req.method === 'POST' && url === '/catpaw/import') {
     try {

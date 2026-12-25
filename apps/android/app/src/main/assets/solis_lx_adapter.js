@@ -678,6 +678,16 @@
         if (eventName === EVENT_NAMES.inited) {
           initedSources = (data && data.sources) || {};
           resolveInit(initedSources);
+        } else if (eventName === EVENT_NAMES.updateAlert) {
+          try {
+            const log = String((data && data.log) || '').trim();
+            const updateUrl = String((data && data.updateUrl) || '').trim();
+            const name = String((data && data.name) || meta.name || '落雪音源').trim();
+            const version = String((data && data.version) || meta.version || '').trim();
+            if ((log || updateUrl) && typeof SolisJsHost !== 'undefined' && typeof SolisJsHost.onLxUpdateAlert === 'function') {
+              SolisJsHost.onLxUpdateAlert(JSON.stringify({ name, version, log, updateUrl }));
+            }
+          } catch (_) {}
         }
         return Promise.resolve();
       },

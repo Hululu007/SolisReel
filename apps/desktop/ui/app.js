@@ -8467,6 +8467,9 @@ async function loadMusicHub(forceReload = false) {
   const allSources = Array.isArray(state.sources) ? state.sources : [];
   const musicOnly = allSources.filter((s) => s.enabled !== false && _isMusicSourceItem(s));
   _musicHubState.sources = musicOnly;
+  if (musicOnly.length > 0 && typeof scheduleCheckLxMusicUpdateAlerts === 'function') {
+    scheduleCheckLxMusicUpdateAlerts();
+  }
 
   if (statusEl) {
     statusEl.textContent = musicOnly.length > 0
@@ -9926,3 +9929,91 @@ function toggleDesktopMusicQualityMenu(anchorBtn) {
     bind();
   }
 })();
+
+
+// ==================== 落雪音源更新提示 (LX updateAlert) ====================
+let _lxAlertCheckTimer = null;
+function _getDismissedLxAlerts() {
+  try {
+    const raw = localStorage.getItem('solis_lx_dismissed_alerts');
+    return new Set(raw ? JSON.parse(raw) : []);
+  } catch {
+    return new Set();
+  }
+}
+function _markLxAlertDismissed(key) {
+  try {
+    const set = _getDismissedLxAlerts();
+    set.add(key);
+    localStorage.setItem('solis_lx_dismissed_alerts', JSON.stringify(Array.from(set).slice(-60)));
+  } catch {}
+}
+function showLxUpdateAlertModal(alert) {
+  if (!alert || document.getElementById('sr-lx-update-modal')) return;
+  const overlay = document.createElement('div');
+  overlay.id = 'sr-lx-update-modal';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(4,9,18,0.68);backdrop-filter:blur(8px);padding:20px;';
+  const isDirectJs = /^https?:\/\//i.test(alert.updateUrl || '') && (/\.js(?:\?|#|$)/i.test(alert.updateUrl) || /raw\.githubusercontent\.com/i.test(alert.updateUrl));
+  const verTag = alert.version ? ` (${alert.version})` : '';
+  const card = document.createElement('div');
+  card.style.cssText = 'width:min(480px,100%);background:rgba(15,23,42,0.96);border:1px solid rgba(56,189,248,0.35);border-radius:18px;padding:22px 24px;color:#f1f5f9;box-shadow:0 24px 60px rgba(0,0,0,0.55);display:flex;flex-direction:column;gap:14px;';
+  card.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+      <div style="font-size:17px;font-weight:700;color:#fff;">音源更新提示 · ${escapeHtml(alert.name || '落雪音源')}${escapeHtml(verTag)}</div>
+      <button id="sr-lx-close-x" type="button" style="background:none;border:none;color:#94a3b8;font-size:18px;cursor:pointer;">✕</button>
+    </div>
+    ${alert.log ? `<div style="max-height:220px;overflow:auto;font-size:13px;line-height:1.6;color:#cbd5e1;white-space:pre-wrap;word-break:break-word;background:rgba(255,255,255,0.04);padding:12px;border-radius:10px;">${escapeHtml(alert.log)}</div>` : ''}
+    ${alert.updateUrl ? `<div style="font-size:12px;color:#38bdf8;word-break:break-all;background:rgba(14,165,233,0.08);border:1px solid rgba(56,189,248,0.2);padding:8px 10px;border-radius:8px;">${escapeHtml(alert.updateUrl)}</div>` : ''}
+    <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:4px;">
+      <button id="sr-lx-dismiss" type="button" style="height:34px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,0.16);background:transparent;color:#94a3b8;font-size:13px;cursor:pointer;">忽略本次</button>
+      ${alert.updateUrl ? '<button id="sr-lx-copy" type="button" style="height:34px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.08);color:#f8fafc;font-size:13px;cursor:pointer;">复制链接</button>' : ''}
+      ${isDirectJs ? '<button id="sr-lx-auto-update" type="button" style="height:34px;padding:0 16px;border-radius:999px;border:none;background:#0ea5e9;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">一键直连更新</button>' : (alert.updateUrl && /^https?:\/\//i.test(alert.updateUrl) ? '<button id="sr-lx-open" type="button" style="height:34px;padding:0 16px;border-radius:999px;border:none;background:#0ea5e9;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">前往下载</button>' : '')}
+    </div>
+  `;
+  overlay.appendChild(card);
+  document.body.appendChild(overlay);
+  const closeModal = () => overlay.remove();
+  card.querySelector('#sr-lx-close-x')?.addEventListener('click', closeModal);
+  card.querySelector('#sr-lx-dismiss')?.addEventListener('click', () => {
+    _markLxAlertDismissed(alert.key);
+    closeModal();
+  });
+  card.querySelector('#sr-lx-copy')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(alert.updateUrl); } catch {}
+    if (typeof showToast === 'function') showToast('已复制音源更新链接');
+  });
+  card.querySelector('#sr-lx-open')?.addEventListener('click', async () => {
+    try { await invoke('open_external_url', { url: alert.updateUrl }); } catch { window.open(alert.updateUrl, '_blank'); }
+  });
+  card.querySelector('#sr-lx-auto-update')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    btn.textContent = '更新中...';
+    try {
+      await invoke('import_subscription', { input: alert.updateUrl, customName: `音乐·${alert.name || '落雪音源'}` });
+      _markLxAlertDismissed(alert.key);
+      closeModal();
+      if (typeof showToast === 'function') showToast('音源已更新并重新加载');
+      if (typeof loadMusicHub === 'function') await loadMusicHub(true);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = '一键直连更新';
+      if (typeof showToast === 'function') showToast('更新失败: ' + String(err));
+    }
+  });
+}
+async function checkLxMusicUpdateAlerts() {
+  try {
+    const res = await invoke('get_lx_update_alerts');
+    const alerts = Array.isArray(res?.alerts) ? res.alerts : [];
+    if (alerts.length === 0) return;
+    const dismissed = _getDismissedLxAlerts();
+    const fresh = alerts.find((a) => a && a.key && !dismissed.has(a.key));
+    if (fresh) showLxUpdateAlertModal(fresh);
+  } catch {}
+}
+function scheduleCheckLxMusicUpdateAlerts() {
+  checkLxMusicUpdateAlerts();
+  if (_lxAlertCheckTimer) clearTimeout(_lxAlertCheckTimer);
+  _lxAlertCheckTimer = setTimeout(() => { checkLxMusicUpdateAlerts(); }, 2600);
+}

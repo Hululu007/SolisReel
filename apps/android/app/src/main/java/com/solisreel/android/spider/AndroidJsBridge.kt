@@ -727,9 +727,42 @@ class AndroidJsBridge(private val context: Context) {
         fun resolveCall(callId: String, resultJson: String) {
             pendingCalls.remove(callId)?.complete(resultJson)
         }
+
+        @JavascriptInterface
+        fun onLxUpdateAlert(alertJson: String) {
+            runCatching {
+                val obj = JSONObject(alertJson)
+                val log = obj.optString("log").trim()
+                val updateUrl = obj.optString("updateUrl").trim()
+                if (log.isBlank() && updateUrl.isBlank()) return
+                val name = obj.optString("name").trim().ifBlank { "落雪音源" }
+                val version = obj.optString("version").trim()
+                _lxUpdateAlert.value = LxUpdateAlert(
+                    name = name,
+                    version = version,
+                    log = log,
+                    updateUrl = updateUrl,
+                )
+            }
+        }
     }
 
+    data class LxUpdateAlert(
+        val name: String,
+        val version: String,
+        val log: String,
+        val updateUrl: String,
+        val receivedAt: Long = System.currentTimeMillis(),
+    )
+
     companion object {
+        private val _lxUpdateAlert = kotlinx.coroutines.flow.MutableStateFlow<LxUpdateAlert?>(null)
+        val lxUpdateAlert: kotlinx.coroutines.flow.StateFlow<LxUpdateAlert?> = _lxUpdateAlert
+
+        fun dismissLxUpdateAlert() {
+            _lxUpdateAlert.value = null
+        }
+
         private const val BOOTSTRAP_HTML = """<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>

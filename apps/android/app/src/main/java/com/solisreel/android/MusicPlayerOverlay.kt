@@ -85,6 +85,10 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -2729,6 +2733,11 @@ fun MusicHubScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hubPrefs = remember(context) { context.getSharedPreferences("solis_music_hub_prefs", Context.MODE_PRIVATE) }
+    val pendingLxAlert by com.solisreel.android.spider.AndroidJsBridge.lxUpdateAlert.collectAsState()
+    var dismissedLxAlertKeys by remember {
+        mutableStateOf(hubPrefs.getStringSet("lx_dismissed_alerts", emptySet())?.toSet() ?: emptySet())
+    }
+    var updatingLxAlert by remember { mutableStateOf(false) }
     val hubConfig = androidx.compose.ui.platform.LocalConfiguration.current
     val isCompactLandscape = hubConfig.screenHeightDp < 540 || hubConfig.screenWidthDp > hubConfig.screenHeightDp
     var musicSources by remember { mutableStateOf<List<MusicSourceItem>>(emptyList()) }
@@ -5885,6 +5894,140 @@ fun MusicHubScreen(
                 dismissButton = {
                     TextButton(onClick = { showNewPlaylistDialog = false }, modifier = Modifier.tvFocusHighlight()) {
                         Text("取消", color = mt.textPrimary)
+                    }
+                }
+            )
+        }
+        val activeLxAlert = pendingLxAlert
+        val activeLxAlertKey = if (activeLxAlert != null) {
+            "${activeLxAlert.name}|${activeLxAlert.version}|${activeLxAlert.updateUrl}|${activeLxAlert.log.take(64)}"
+        } else ""
+        if (activeLxAlert != null && activeLxAlertKey !in dismissedLxAlertKeys) {
+            val isDirectJsUrl = activeLxAlert.updateUrl.startsWith("http", ignoreCase = true) && (
+                activeLxAlert.updateUrl.substringBefore('?').endsWith(".js", ignoreCase = true) ||
+                activeLxAlert.updateUrl.contains("raw.githubusercontent.com", ignoreCase = true)
+            )
+            val markDismissed = {
+                val next = dismissedLxAlertKeys + activeLxAlertKey
+                dismissedLxAlertKeys = next
+                hubPrefs.edit().putStringSet("lx_dismissed_alerts", next).apply()
+                com.solisreel.android.spider.AndroidJsBridge.dismissLxUpdateAlert()
+            }
+            AlertDialog(
+                onDismissRequest = { if (!updatingLxAlert) com.solisreel.android.spider.AndroidJsBridge.dismissLxUpdateAlert() },
+                containerColor = mt.surfaceElevated,
+                title = {
+                    val verTag = if (activeLxAlert.version.isNotBlank()) " (${activeLxAlert.version})" else ""
+                    Text(
+                        text = "音源更新提示 · ${activeLxAlert.name}$verTag",
+                        color = mt.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (activeLxAlert.log.isNotBlank()) {
+                            Text(
+                                text = activeLxAlert.log,
+                                color = mt.textPrimary,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp
+                            )
+                        }
+                        if (activeLxAlert.updateUrl.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = mt.surfaceSubtle,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = activeLxAlert.updateUrl,
+                                    color = mt.accent,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (activeLxAlert.updateUrl.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("lx_update_url", activeLxAlert.updateUrl))
+                                    Toast.makeText(context, "已复制更新链接", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.tvFocusHighlight()
+                            ) {
+                                Text("复制链接", color = mt.textPrimary, fontSize = 12.sp)
+                            }
+                        }
+                        if (isDirectJsUrl) {
+                            Button(
+                                enabled = !updatingLxAlert,
+                                onClick = {
+                                    updatingLxAlert = true
+                                    scope.launch {
+                                        val ok = runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                SolisNative.call("import_subscription", JSONObject().apply {
+                                                    put("url", activeLxAlert.updateUrl)
+                                                    put("name", "音乐·${activeLxAlert.name}")
+                                                })
+                                            }
+                                            true
+                                        }.getOrElse { err ->
+                                            Toast.makeText(context, "更新失败：${err.message}", Toast.LENGTH_LONG).show()
+                                            false
+                                        }
+                                        updatingLxAlert = false
+                                        if (ok) {
+                                            Toast.makeText(context, "音源已更新并重新加载", Toast.LENGTH_SHORT).show()
+                                            markDismissed()
+                                            onSourcesChanged()
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = mt.accent, contentColor = mt.onAccent),
+                                modifier = Modifier.tvFocusHighlight()
+                            ) {
+                                Text(if (updatingLxAlert) "更新中..." else "一键更新", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            }
+                        } else if (activeLxAlert.updateUrl.startsWith("http", ignoreCase = true) && !com.solisreel.android.tv.TvMode.isTv(context)) {
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(activeLxAlert.updateUrl))
+                                        context.startActivity(intent)
+                                    }.onFailure {
+                                        Toast.makeText(context, "无法直接打开浏览器，请点击复制链接", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = mt.accent, contentColor = mt.onAccent),
+                                modifier = Modifier.tvFocusHighlight()
+                            ) {
+                                Text("前往下载", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !updatingLxAlert,
+                        onClick = { markDismissed() },
+                        modifier = Modifier.tvFocusHighlight()
+                    ) {
+                        Text("忽略本次", color = mt.textMuted)
                     }
                 }
             )
