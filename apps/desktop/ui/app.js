@@ -2434,20 +2434,58 @@ function _openHomeHeroItem(item) {
   openVodDetail(item.source_id, item.vod_id, item);
 }
 
+function _shuffleCopy(list) {
+  const arr = Array.isArray(list) ? list.slice() : [];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+function _homeItemDedupKey(it) {
+  if (!it) return '';
+  const vid = String(it.vod_id || '').trim();
+  const vname = String(it.vod_name || '').trim().toLowerCase();
+  return vid ? `${it.source_id || ''}:${vid}` : vname;
+}
+
 function renderHomeHeroCarousel(items) {
   const host = $('home-hero-carousel');
-  if (!host) return;
+  if (!host) return new Set();
   stopHomeHeroCarouselTimer();
   const inFolder = Array.isArray(state.folderStack) && state.folderStack.length > 0;
   const isRecommendTab = !state.homeCategoryId;
+  const seenValid = new Set();
   const validItems = (inFolder || !isRecommendTab)
     ? []
     : (Array.isArray(items) ? items : []).filter((it) => {
         if (!it || !it.vod_name || it.vod_tag === 'folder' || it.action) return false;
-        return Boolean(String(it.vod_pic || '').trim());
+        if (!String(it.vod_pic || '').trim()) return false;
+        const k = _homeItemDedupKey(it);
+        if (k && seenValid.has(k)) return false;
+        if (k) seenValid.add(k);
+        return true;
       });
-  const heroItems = validItems.slice(0, 10);
-  const trendingItems = validItems.length > 1 ? validItems.slice(1, 13) : [];
+
+  const shuffled = _shuffleCopy(validItems);
+  const heroItems = shuffled.slice(0, 10);
+  const remainingForTrending = shuffled.slice(10);
+  let trendingItems = [];
+  if (remainingForTrending.length >= 12) {
+    trendingItems = remainingForTrending.slice(0, 12);
+  } else if (shuffled.length >= 3) {
+    // 优先使用未在顶部出现的影片，数量不足时再随机补齐到最多 12 部
+    const pool = remainingForTrending.slice();
+    const extra = _shuffleCopy(heroItems);
+    for (const it of extra) {
+      if (pool.length >= Math.min(12, shuffled.length)) break;
+      pool.push(it);
+    }
+    trendingItems = pool;
+  }
 
   _homeHeroCarousel.items = heroItems;
   _homeHeroCarousel.trending = trendingItems;
@@ -2456,8 +2494,12 @@ function renderHomeHeroCarousel(items) {
   if (heroItems.length < 2) {
     host.classList.add('hidden');
     host.innerHTML = '';
-    return;
+    return new Set();
   }
+
+  const usedKeys = new Set();
+  heroItems.forEach((it) => { const k = _homeItemDedupKey(it); if (k) usedKeys.add(k); });
+  trendingItems.forEach((it) => { const k = _homeItemDedupKey(it); if (k) usedKeys.add(k); });
 
   host.classList.remove('hidden');
   const slidesHtml = heroItems.map((it, idx) => {
@@ -2815,13 +2857,25 @@ function renderHomeHeroCarousel(items) {
   _applyHomeTrending3d(0);
   startHomeHeroCarouselTimer();
   startHomeTrending3dTimer();
+  return usedKeys;
 }
 
 function renderPosterGrid(container, items, emptyText = '暂无内容', append = false) {
   if (!append) container.innerHTML = '';
-  const visibleItems = filterBlockedVodItems(items);
+  let visibleItems = filterBlockedVodItems(items);
   if (container && container.id === 'home-poster-grid' && !append) {
-    renderHomeHeroCarousel(visibleItems || []);
+    const usedKeys = renderHomeHeroCarousel(visibleItems || []) || new Set();
+    const inFolder = Array.isArray(state.folderStack) && state.folderStack.length > 0;
+    const isRecommendTab = !state.homeCategoryId;
+    if (!inFolder && isRecommendTab && Array.isArray(visibleItems) && visibleItems.length > 0) {
+      const fresh = [];
+      const repeated = [];
+      for (const it of visibleItems) {
+        if (usedKeys.has(_homeItemDedupKey(it))) repeated.push(it);
+        else fresh.push(it);
+      }
+      visibleItems = [..._shuffleCopy(fresh), ..._shuffleCopy(repeated)];
+    }
   }
   if (!visibleItems || visibleItems.length === 0) {
     if (!append) container.innerHTML = `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
