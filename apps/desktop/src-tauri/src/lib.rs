@@ -1731,16 +1731,44 @@ json_files.sort_by(|(depth_a, path_a), (depth_b, path_b)| {
         .then_with(|| prio_a.cmp(&prio_b))
         .then_with(|| name_a.cmp(&name_b))
 });
-let Some((_, main_json)) = json_files.into_iter().next() else {
-    return Err("ZIP 压缩包中未找到任何 .json 配置文件".to_string());
-};
-normalized_input = main_json.to_string_lossy().into_owned();
-if custom_name
-    .as_deref()
-    .map(|s| s.trim().is_empty())
-    .unwrap_or(true)
-{
-    custom_name = Some(zip_stem.to_string());
+if let Some((_, main_json)) = json_files.into_iter().next() {
+    normalized_input = main_json.to_string_lossy().into_owned();
+    if custom_name
+        .as_deref()
+        .map(|s| s.trim().is_empty())
+        .unwrap_or(true)
+    {
+        custom_name = Some(zip_stem.to_string());
+    }
+} else {
+    let mut has_js = false;
+    let mut js_stack: Vec<std::path::PathBuf> = vec![extract_dir.clone()];
+    while let Some(dir) = js_stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if fname.starts_with("._") || fname == "__MACOSX" { continue; }
+            if p.is_dir() {
+                js_stack.push(p);
+            } else if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("js")).unwrap_or(false) {
+                has_js = true;
+                break;
+            }
+        }
+        if has_js { break; }
+    }
+    if !has_js {
+        return Err("ZIP 压缩包中未找到任何 .json 配置文件或 .js 音源脚本".to_string());
+    }
+    normalized_input = extract_dir.to_string_lossy().into_owned();
+    if custom_name
+        .as_deref()
+        .map(|s| s.trim().is_empty())
+        .unwrap_or(true)
+    {
+        custom_name = Some("音乐音源".to_string());
+    }
 }
 }
 
@@ -3756,8 +3784,8 @@ async fn pick_local_source_file(kind: Option<String>) -> Result<Option<String>, 
                 "直播源文件 (*.m3u;*.m3u8;*.txt)|*.m3u;*.m3u8;*.txt|所有文件 (*.*)|*.*",
             ),
             "js" => (
-                "选择本地 JS / CatVod 爬虫脚本",
-                "JS 爬虫 (*.js)|*.js|所有文件 (*.*)|*.*",
+                "选择本地 JS 音源脚本或 ZIP 音源包",
+                "JS / ZIP 音源 (*.js;*.zip)|*.js;*.zip|所有文件 (*.*)|*.*",
             ),
             "py" => (
                 "选择本地 Python 爬虫脚本",

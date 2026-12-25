@@ -1215,7 +1215,7 @@
           });
         });
         const mySeq = (globalThis.__solisLxPlaySeq = (globalThis.__solisLxPlaySeq || 0) + 1);
-        const deadline = Date.now() + 10000;
+        const deadline = Date.now() + 14000;
         let lastErr = null;
         for (let i = 0; i < prefOrder.length; i++) {
           if (globalThis.__solisLxPlaySeq !== mySeq) {
@@ -1225,21 +1225,25 @@
           if (remaining <= 400 && i > 0) break;
           const q = prefOrder[i];
           try {
-            const url = await withTimeout(requestHandler({
+            const rawRes = await withTimeout(requestHandler({
               action: 'musicUrl',
               source: src,
               info: { type: q, musicInfo },
-            }), Math.min(3500, Math.max(1200, remaining)));
+            }), Math.min(6500, Math.max(1500, remaining)));
             if (globalThis.__solisLxPlaySeq !== mySeq) {
               throw new Error('cancelled_by_newer_play');
             }
-            const trimmedUrl = typeof url === 'string' ? url.trim() : '';
+            const extractedUrl = typeof rawRes === 'string'
+              ? rawRes.trim()
+              : (rawRes && typeof rawRes === 'object' && typeof rawRes.url === 'string' ? rawRes.url.trim() : '');
+            const extraHdr = (rawRes && typeof rawRes === 'object' && (rawRes.headers || rawRes.header)) || null;
+            const trimmedUrl = extractedUrl;
             if (trimmedUrl && /^https?:\/\//i.test(trimmedUrl)) {
-              const hdr = {
+              const hdr = Object.assign({
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
                 'X-Solis-Actual-Quality': q,
                 'X-Solis-Requested-Quality': reqQ || q,
-              };
+              }, extraHdr && typeof extraHdr === 'object' ? extraHdr : {});
               if (failedQualities.length > 0) {
                 hdr['X-Solis-Failed-Qualities'] = failedQualities.join(',');
               }

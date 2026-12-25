@@ -1249,6 +1249,67 @@ return parse_subscription_bundle(trimmed);
 }
 
 if let Some(path) = try_resolve_local_path(trimmed) {
+if path.is_dir() {
+    let mut js_paths: Vec<std::path::PathBuf> = Vec::new();
+    let mut stack: Vec<std::path::PathBuf> = vec![path.clone()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if fname.starts_with("._") || fname == "__MACOSX" {
+                continue;
+            }
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("js")).unwrap_or(false) {
+                js_paths.push(p);
+            }
+        }
+    }
+    js_paths.sort();
+    let mut sources: Vec<SourceSite> = Vec::new();
+    let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for jp in js_paths {
+        let Ok(js_content) = tokio::fs::read_to_string(&jp).await else { continue };
+        if !is_lx_music_script(&js_content) {
+            continue;
+        }
+        let jp_str = jp.display().to_string();
+        let stem = jp.file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).unwrap_or("洛雪音源").to_string();
+        let resolved_name = extract_lx_script_name(&js_content).unwrap_or(stem);
+        let dedupe_key = resolved_name.trim().to_ascii_lowercase();
+        if !seen_names.insert(dedupe_key) {
+            continue;
+        }
+        sources.push(SourceSite {
+            id: format!("lx_{}", stable_id("src", &jp_str)),
+            name: resolved_name,
+            api: jp_str,
+            enabled: true,
+            avg_latency_ms: 800,
+            failure_count: 0,
+            last_ok_at: None,
+            source_type: "spider_js".to_string(),
+            ext: None,
+            jar_url: None,
+            jar_md5: None,
+            searchable: true,
+            quick_search: true,
+            base_url: None,
+            group_name: Some("音乐音源".to_string()),
+        });
+    }
+    if sources.is_empty() {
+        return Err(anyhow!("压缩包目录中未找到有效的落雪音乐 .js 音源"));
+    }
+    let count = sources.len();
+    return Ok(ParsedBundle {
+        sources,
+        spider_js_count: count,
+        ..Default::default()
+    });
+}
 let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
 let path_str = path.display().to_string();
 let default_name = path.file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).unwrap_or("本地源").to_string();

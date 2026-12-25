@@ -8893,6 +8893,13 @@ if (jsonFiles.isNotEmpty()) {
     ).first()
     return mainJson.absolutePath
 }
+val jsFiles = extractedFiles.filter {
+    it.isFile && it.name.endsWith(".js", ignoreCase = true) &&
+        !it.path.contains("__MACOSX") && !it.name.startsWith("._")
+}
+if (jsFiles.isNotEmpty()) {
+    return extractDir.absolutePath
+}
 val liveFiles = extractedFiles.filter {
     it.isFile && (it.name.endsWith(".m3u", ignoreCase = true) ||
         it.name.endsWith(".m3u8", ignoreCase = true) ||
