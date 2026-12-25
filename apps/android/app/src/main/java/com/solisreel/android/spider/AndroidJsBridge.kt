@@ -640,11 +640,24 @@ class AndroidJsBridge(private val context: Context) {
                         respHeaders.put(name, if (values.size == 1) values[0] else JSONArray(values))
                     }
                     val bufferMode = opts.optInt("buffer", 0)
+                    val maxBodyBytes = 8 * 1024 * 1024
+                    val bodyStream = response.body?.byteStream()
+                    val rawBytes = if (bodyStream != null) {
+                        val baos = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0
+                        while (total < maxBodyBytes) {
+                            val n = bodyStream.read(buf, 0, minOf(buf.size, maxBodyBytes - total))
+                            if (n <= 0) break
+                            baos.write(buf, 0, n)
+                            total += n
+                        }
+                        baos.toByteArray()
+                    } else ByteArray(0)
                     val content = if (bufferMode == 2) {
-                        val rawBytes = response.body?.bytes() ?: ByteArray(0)
                         Base64.encodeToString(rawBytes, Base64.NO_WRAP)
                     } else {
-                        response.body?.string() ?: ""
+                        String(rawBytes, Charsets.UTF_8)
                     }
                     JSONObject()
                         .put("code", response.code)

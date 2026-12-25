@@ -5693,6 +5693,8 @@ fun Media3PlayerOverlay(
     }
     var liveAttemptIndex by remember(session.directUrl, session.currentIndex, session.isLive, reloadNonce) { mutableIntStateOf(0) }
     var liveNextIndexAfterProbe by remember(session.directUrl, session.currentIndex, session.isLive, reloadNonce) { mutableIntStateOf(0) }
+    var triedLiveIndices by remember(session.directUrl, session.currentIndex, session.isLive, reloadNonce) { mutableStateOf<Set<Int>>(emptySet()) }
+    fun nextUntriedLiveIndex(): Int? = liveCandidates.indices.firstOrNull { it !in triedLiveIndices }
     LaunchedEffect(session.vodId, session.directUrl, session.currentIndex, reloadNonce) { videoWidth = 0; videoHeight = 0
         isBuffering = true
         playErrorMsg = null
@@ -5980,20 +5982,26 @@ fun Media3PlayerOverlay(
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 isBuffering = false; val pos = exoPlayer.currentPosition.coerceAtLeast(currentPosMs); val isNetIo = error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE; if (isNetIo && pos > 2000L && autoRecoverCount < 3) { autoRecoverCount += 1; val targetPos = when (autoRecoverCount) { 1 -> if (lastRecoverPosMs >= 0L && kotlin.math.abs(pos - lastRecoverPosMs) < 3000L) pos + 2500L else pos; 2 -> pos + 2500L; else -> pos + 5000L }; val dur = exoPlayer.duration; val safeTarget = if (dur > 0L) targetPos.coerceAtMost((dur - 1000L).coerceAtLeast(0L)) else targetPos; lastRecoverPosMs = pos; lastRecoverResetPosMs = safeTarget; exoPlayer.seekTo(safeTarget); exoPlayer.prepare(); exoPlayer.play(); Toast.makeText(context, "网络波动，自动续接播放 (${autoRecoverCount}/3)", Toast.LENGTH_SHORT).show(); return }; var cause: Throwable? = error.cause; var httpCode: Int? = null; while (cause != null) { if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) { httpCode = cause.responseCode; break }; cause = cause.cause }
-                if (session.isLive && liveNextIndexAfterProbe < liveCandidates.size) {
-                    val nextIdx = liveNextIndexAfterProbe
-                    liveAttemptIndex = nextIdx
+                val nextLiveIdx = if (session.isLive) nextUntriedLiveIndex() else null
+                if (session.isLive && nextLiveIdx != null) {
+                    liveAttemptIndex = nextLiveIdx
                     playErrorMsg = null
                     isBuffering = true
-                    Toast.makeText(context, "当前直播线路不可用，正在切换备用线路 (${nextIdx + 1}/${liveCandidates.size})", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "当前直播线路不可用，正在切换备用线路 (${triedLiveIndices.size + 1}/${liveCandidates.size})", Toast.LENGTH_SHORT).show()
                     return
                 }
-                if (session.isLive && !useMpv && !autoFallbackUsedForEp && preferredEngineMode == "auto") {
+                val isLiveNetworkFailure = isNetIo || httpCode != null
+                if (session.isLive && !isLiveNetworkFailure && !useMpv && !autoFallbackUsedForEp && preferredEngineMode == "auto") {
                     autoFallbackUsedForEp = true
                     playErrorMsg = null
                     isBuffering = true
                     Toast.makeText(context, "Exo 内核不兼容该直播流，自动切换 MPV 内核播放", Toast.LENGTH_SHORT).show()
                     switchPlayerEngine("mpv")
+                    return
+                }
+                if (session.isLive) {
+                    val httpSuffix = if (httpCode != null) " [HTTP $httpCode]" else ""
+                    playErrorMsg = "当前频道线路不可用$httpSuffix，请切换其他频道或刷新重试"
                     return
                 }
                 val httpSuffix = if (httpCode != null) " [HTTP $httpCode]" else ""
@@ -6003,14 +6011,24 @@ fun Media3PlayerOverlay(
         exoPlayer.addListener(listener)
         onDispose { exoPlayer.removeListener(listener) }
     }
-    LaunchedEffect(session.isLive, session.directUrl, session.currentIndex, liveAttemptIndex, reloadNonce, resolving, isPlaying, videoWidth, playErrorMsg) {
-        if (session.isLive && !resolving && playErrorMsg == null && !isPlaying && videoWidth == 0 && liveNextIndexAfterProbe < liveCandidates.size) {
-            kotlinx.coroutines.delay(7000L)
-            if (!isPlaying && videoWidth == 0 && playErrorMsg == null && liveNextIndexAfterProbe < liveCandidates.size) {
-                val nextIdx = liveNextIndexAfterProbe
-                liveAttemptIndex = nextIdx
-                isBuffering = true
-                Toast.makeText(context, "当前线路起播超时，自动切换备用线路 (${nextIdx + 1}/${liveCandidates.size})", Toast.LENGTH_SHORT).show()
+    LaunchedEffect(session.isLive, session.directUrl, session.currentIndex, liveAttemptIndex, reloadNonce, resolving, videoWidth, playErrorMsg, useMpv) {
+        if (session.isLive && !resolving && playErrorMsg == null && videoWidth == 0) {
+            kotlinx.coroutines.delay(4500L)
+            if (videoWidth == 0 && playErrorMsg == null && !resolving) {
+                val nextIdx = nextUntriedLiveIndex()
+                if (nextIdx != null) {
+                    liveAttemptIndex = nextIdx
+                    isBuffering = true
+                    Toast.makeText(context, "当前线路起播超时，自动切换备用线路 (${triedLiveIndices.size + 1}/${liveCandidates.size})", Toast.LENGTH_SHORT).show()
+                } else {
+                    kotlinx.coroutines.delay(4000L)
+                    if (videoWidth == 0 && playErrorMsg == null && !resolving) {
+                        exoPlayer.stop()
+                        mpvViewRef?.stop()
+                        isBuffering = false
+                        playErrorMsg = "当前频道所有线路均起播超时，请切换其他频道或刷新重试"
+                    }
+                }
             }
         }
     }
@@ -6023,11 +6041,13 @@ fun Media3PlayerOverlay(
         var forcedMimeType: String? = null
         var probedWebPageLive = false
         var finalUrl = if (session.isLive) {
+            val excludedNow = triedLiveIndices
             val probed = withContext(Dispatchers.IO) {
-                probeFirstWorkingLiveCandidate(liveCandidates, liveAttemptIndex)
+                probeFirstWorkingLiveCandidate(liveCandidates, liveAttemptIndex, excludedNow)
             }
             if (probed != null) {
                 val (matchedIdx, candidate, foundWorking) = probed
+                triedLiveIndices = if (foundWorking) (excludedNow + matchedIdx) else liveCandidates.indices.toSet()
                 liveNextIndexAfterProbe = if (foundWorking) matchedIdx + 1 else liveCandidates.size
                 headerMap.clear()
                 headerMap.putAll(candidate.headers)
@@ -8681,11 +8701,16 @@ private fun probeLiveCandidate(candidate: LivePlaybackCandidate): LiveProbeResul
 
 private fun probeFirstWorkingLiveCandidate(
     candidates: List<LivePlaybackCandidate>,
-    startIndex: Int
+    startIndex: Int,
+    excludedIndices: Set<Int> = emptySet()
 ): Triple<Int, LivePlaybackCandidate, Boolean>? {
-    if (candidates.isEmpty() || startIndex !in candidates.indices) return null
+    if (candidates.isEmpty()) return null
     val now = System.currentTimeMillis()
-    val indexed = (startIndex until candidates.size).map { idx -> idx to candidates[idx] }
+    val indexed = candidates.indices.filter { it !in excludedIndices }.map { idx -> idx to candidates[idx] }
+    if (indexed.isEmpty()) {
+        val fallbackIdx = startIndex.coerceIn(candidates.indices)
+        return Triple(fallbackIdx, candidates[fallbackIdx], false)
+    }
     if (indexed.size == 1) {
         val (idx, cand) = indexed[0]
         val lowPath = cand.url.substringBefore('?').lowercase()
