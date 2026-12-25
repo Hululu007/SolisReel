@@ -2042,6 +2042,16 @@ async fn reorder_source_groups(state: State<'_, AppState>, groups: Vec<String>) 
 }
 
 #[tauri::command]
+async fn reorder_sources(state: State<'_, AppState>, ids: Vec<String>) -> Result<Vec<SourceSite>, String> {
+    state.core.store.reorder_sources(ids).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn reorder_lives(state: State<'_, AppState>, ids: Vec<String>) -> Result<Vec<LiveSource>, String> {
+    state.core.store.reorder_lives(ids).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn toggle_source(
     state: State<'_, AppState>,
     id: String,
@@ -4205,6 +4215,8 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             remove_source,
             remove_sources_batch,
             reorder_source_groups,
+            reorder_sources,
+            reorder_lives,
             toggle_source,
             rename_source_group,
             remove_source_group,

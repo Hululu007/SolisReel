@@ -930,12 +930,30 @@ fn is_lx_music_script(text: &str) -> bool {
     if text.len() < 40 {
         return false;
     }
-    text.contains("globalThis.lx")
+    if text.contains("globalThis.lx")
+        || text.contains("globalThis['lx']")
+        || text.contains("globalThis[\"lx\"]")
         || text.contains("window.lx")
+        || text.contains("window['lx']")
+        || text.contains("window[\"lx\"]")
         || text.contains("EVENT_NAMES.inited")
         || text.contains("globalThis['SERVER_SCRIPT_CONFIG']")
         || text.contains("globalThis[\"SERVER_SCRIPT_CONFIG\"]")
         || (text.contains("lx.on(") && text.contains("lx.send("))
+    {
+        return true;
+    }
+    // 兼容经过代码混淆的洛雪音源（如 aya / lx-玉宁熙 / 念心音源等）
+    let has_event_names = text.contains("EVENT_NAMES");
+    let has_global_env = text.contains("globalThis") || text.contains("window");
+    if has_event_names && has_global_env {
+        return true;
+    }
+    let head: String = text.lines().take(45).collect::<Vec<_>>().join("\n");
+    let has_lx_meta = head.contains("@name")
+        && (head.contains("@version") || head.contains("@description") || head.contains("@author"));
+    let is_vod_spider = text.contains("export default") && text.contains("homeVod");
+    has_lx_meta && !is_vod_spider && (has_event_names || text.contains("globalThis") || text.contains("musicUrl"))
 }
 
 fn extract_lx_script_name(text: &str) -> Option<String> {

@@ -972,6 +972,204 @@ function buildSourceGroupCounts(sources) {
   return ['全部', ...Array.from(map.keys())];
 }
 
+function attachLongPressDragSort(container, { itemSelector, getKey, onReorder, delayMs = 220 } = {}) {
+  if (!container || typeof onReorder !== 'function') return;
+  if (typeof container._dragSortCleanup === 'function') {
+    container._dragSortCleanup();
+  }
+
+  let pressTimer = null;
+  let pointerId = null;
+  let startX = 0;
+  let startY = 0;
+  let offsetX = 0;
+  let offsetY = 0;
+  let draggingEl = null;
+  let ghostEl = null;
+  let initialOrder = [];
+  let suppressClickUntil = 0;
+
+  const getItems = () => Array.from(container.querySelectorAll(itemSelector)).filter((el) => {
+    const k = getKey(el);
+    return k !== null && k !== undefined && String(k).length > 0;
+  });
+
+  const clearTimer = () => {
+    if (pressTimer) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+  };
+
+  const cleanupWindowListeners = () => {
+    window.removeEventListener('pointermove', onPointerMove, true);
+    window.removeEventListener('pointerup', onPointerUp, true);
+    window.removeEventListener('pointercancel', onPointerUp, true);
+  };
+
+  const startDrag = (el, clientX, clientY) => {
+    const items = getItems();
+    if (items.length < 2) return;
+    draggingEl = el;
+    initialOrder = items.map((it) => String(getKey(it)));
+
+    const rect = el.getBoundingClientRect();
+    offsetX = clientX - rect.left;
+    offsetY = clientY - rect.top;
+
+    ghostEl = el.cloneNode(true);
+    ghostEl.classList.add('drag-sort-ghost');
+    ghostEl.style.width = `${rect.width}px`;
+    ghostEl.style.height = `${rect.height}px`;
+    ghostEl.style.left = `${rect.left}px`;
+    ghostEl.style.top = `${rect.top}px`;
+    document.body.appendChild(ghostEl);
+
+    draggingEl.classList.add('drag-sort-placeholder');
+    container.classList.add('drag-sorting-active');
+    document.body.classList.add('drag-sorting-body');
+  };
+
+  const updateDropPosition = (clientX, clientY) => {
+    if (!draggingEl) return;
+    const siblings = getItems().filter((it) => it !== draggingEl);
+    if (siblings.length === 0) return;
+
+    let closestEl = null;
+    let closestDist = Infinity;
+    let insertAfter = false;
+
+    for (const sib of siblings) {
+      const r = sib.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      // 优先匹配同一行元素，兼容多行胶囊网格与竖向列表
+      const inSameRow = clientY >= r.top - 10 && clientY <= r.bottom + 10;
+      const dist = inSameRow ? Math.abs(dx) : Math.hypot(dx, dy * 1.6) + 200;
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestEl = sib;
+        if (inSameRow) {
+          insertAfter = clientX > cx;
+        } else {
+          insertAfter = clientY > cy;
+        }
+      }
+    }
+
+    if (!closestEl) return;
+    const parent = closestEl.parentNode;
+    if (!parent) return;
+    if (insertAfter) {
+      if (closestEl.nextSibling !== draggingEl) {
+        parent.insertBefore(draggingEl, closestEl.nextSibling);
+      }
+    } else {
+      if (closestEl !== draggingEl.nextSibling) {
+        parent.insertBefore(draggingEl, closestEl);
+      }
+    }
+  };
+
+  const onPointerMove = (e) => {
+    if (pointerId !== null && e.pointerId !== pointerId) return;
+    if (!draggingEl) {
+      const moved = Math.hypot(e.clientX - startX, e.clientY - startY);
+      if (moved > 8) {
+        clearTimer();
+        cleanupWindowListeners();
+        pointerId = null;
+      }
+      return;
+    }
+    e.preventDefault();
+    if (ghostEl) {
+      ghostEl.style.left = `${e.clientX - offsetX}px`;
+      ghostEl.style.top = `${e.clientY - offsetY}px`;
+    }
+    updateDropPosition(e.clientX, e.clientY);
+  };
+
+  const onPointerUp = (e) => {
+    if (pointerId !== null && e.pointerId !== pointerId) return;
+    clearTimer();
+    cleanupWindowListeners();
+    pointerId = null;
+
+    if (!draggingEl) return;
+    suppressClickUntil = Date.now() + 280;
+    draggingEl.classList.remove('drag-sort-placeholder');
+    container.classList.remove('drag-sorting-active');
+    document.body.classList.remove('drag-sorting-body');
+    if (ghostEl) {
+      ghostEl.remove();
+      ghostEl = null;
+    }
+    draggingEl = null;
+
+    const nextOrder = getItems().map((it) => String(getKey(it)));
+    const changed =
+      nextOrder.length === initialOrder.length &&
+      nextOrder.some((k, i) => k !== initialOrder[i]);
+    if (changed) {
+      Promise.resolve(onReorder(nextOrder)).catch((err) => {
+        console.warn('drag sort reorder failed:', err);
+      });
+    }
+  };
+
+  const onPointerDown = (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (e.target && e.target.closest('input, button[data-m-probe], button[data-m-rm], button[data-rm-live], .batch-select-chk')) return;
+    const item = e.target && e.target.closest(itemSelector);
+    if (!item || !container.contains(item)) return;
+    const key = getKey(item);
+    if (key === null || key === undefined || String(key).length === 0) return;
+
+    clearTimer();
+    pointerId = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+    window.addEventListener('pointermove', onPointerMove, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('pointercancel', onPointerUp, true);
+
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      startDrag(item, startX, startY);
+    }, delayMs);
+  };
+
+  const onClickCapture = (e) => {
+    if (Date.now() < suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  container.addEventListener('pointerdown', onPointerDown);
+  container.addEventListener('click', onClickCapture, true);
+
+  container._dragSortCleanup = () => {
+    clearTimer();
+    cleanupWindowListeners();
+    if (ghostEl) {
+      ghostEl.remove();
+      ghostEl = null;
+    }
+    if (draggingEl) {
+      draggingEl.classList.remove('drag-sort-placeholder');
+      draggingEl = null;
+    }
+    container.classList.remove('drag-sorting-active');
+    document.body.classList.remove('drag-sorting-body');
+    container.removeEventListener('pointerdown', onPointerDown);
+    container.removeEventListener('click', onClickCapture, true);
+  };
+}
+
 function renderGroupPills(container, groups, activeGroup, onSelect, allGroupsForReorder = null) {
   if (!container) return;
   container.innerHTML = '';
@@ -981,9 +1179,17 @@ function renderGroupPills(container, groups, activeGroup, onSelect, allGroupsFor
   const orderGroups = Array.isArray(allGroupsForReorder) && allGroupsForReorder.length > 0
     ? allGroupsForReorder.filter((g) => g !== '全部')
     : visibleRealGroups;
-  let draggedGroup = null;
-  async function applyGroupOrder(nextOrder) {
-    state.sources = await invoke('reorder_source_groups', { groups: nextOrder });
+  async function applyGroupOrder(nextVisibleOrder) {
+    // 保留未显示分组的相对位置，将当前可见分组按拖拽后顺序原地填回
+    const visibleSet = new Set(nextVisibleOrder);
+    const merged = [...orderGroups];
+    let vi = 0;
+    for (let i = 0; i < merged.length; i++) {
+      if (visibleSet.has(merged[i]) && vi < nextVisibleOrder.length) {
+        merged[i] = nextVisibleOrder[vi++];
+      }
+    }
+    state.sources = await invoke('reorder_source_groups', { groups: merged });
     renderSitePickerModal();
     renderSettingsSourcesList();
   }
@@ -994,74 +1200,19 @@ function renderGroupPills(container, groups, activeGroup, onSelect, allGroupsFor
     btn.textContent = g;
     btn.addEventListener('click', () => onSelect(g));
     if (g !== '全部') {
-      btn.draggable = true;
-      btn.title = '拖动可调整分组顺序';
-      btn.addEventListener('dragstart', (e) => {
-        draggedGroup = g;
-        if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', g); }
-      });
-      btn.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-      });
-      btn.addEventListener('drop', (e) => {
-        e.preventDefault();
-        const fromGroup = draggedGroup || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
-        draggedGroup = null;
-        if (!fromGroup || fromGroup === g) return;
-        const fromIdx = orderGroups.indexOf(fromGroup);
-        const toIdx = orderGroups.indexOf(g);
-        if (fromIdx === -1 || toIdx === -1) return;
-        const nextOrder = [...orderGroups];
-        nextOrder.splice(fromIdx, 1);
-        nextOrder.splice(toIdx, 0, fromGroup);
-        applyGroupOrder(nextOrder);
-      });
+      btn.dataset.sortKey = g;
+      btn.title = '长按拖动可自由调整分组顺序';
     }
     pillsWrap.appendChild(btn);
   });
   container.appendChild(pillsWrap);
 
-  if (activeGroup && activeGroup !== '全部' && orderGroups.length > 1) {
-    const idx = orderGroups.indexOf(activeGroup);
-    if (idx !== -1) {
-      const reorderBar = document.createElement('div');
-      reorderBar.className = 'group-reorder-bar';
-      const labelEl = document.createElement('span');
-      labelEl.className = 'group-reorder-label';
-      labelEl.textContent = `分组排序 · ${activeGroup}`;
-      reorderBar.appendChild(labelEl);
-
-      const btnsWrap = document.createElement('div');
-      btnsWrap.className = 'group-reorder-actions';
-      const addActionBtn = (label, disabled, onClick) => {
-        const actionBtn = document.createElement('button');
-        actionBtn.type = 'button';
-        actionBtn.className = 'group-reorder-btn';
-        actionBtn.textContent = label;
-        actionBtn.disabled = disabled;
-        if (!disabled) actionBtn.addEventListener('click', onClick);
-        btnsWrap.appendChild(actionBtn);
-      };
-      addActionBtn('← 前移', idx === 0, () => {
-        const nextOrder = [...orderGroups];
-        [nextOrder[idx - 1], nextOrder[idx]] = [nextOrder[idx], nextOrder[idx - 1]];
-        applyGroupOrder(nextOrder);
-      });
-      addActionBtn('后移 →', idx === orderGroups.length - 1, () => {
-        const nextOrder = [...orderGroups];
-        [nextOrder[idx], nextOrder[idx + 1]] = [nextOrder[idx + 1], nextOrder[idx]];
-        applyGroupOrder(nextOrder);
-      });
-      addActionBtn('置顶', idx === 0, () => {
-        const nextOrder = [...orderGroups];
-        nextOrder.splice(idx, 1);
-        nextOrder.unshift(activeGroup);
-        applyGroupOrder(nextOrder);
-      });
-      reorderBar.appendChild(btnsWrap);
-      container.appendChild(reorderBar);
-    }
+  if (visibleRealGroups.length > 1) {
+    attachLongPressDragSort(pillsWrap, {
+      itemSelector: '.site-group-pill[data-sort-key]',
+      getKey: (el) => el.dataset.sortKey,
+      onReorder: (nextVisibleOrder) => applyGroupOrder(nextVisibleOrder),
+    });
   }
 }
 
@@ -1202,7 +1353,8 @@ function renderSitePickerModal() {
     const card = document.createElement('div');
     card.className = `site-card-item ${active ? 'active' : ''} ${kbFocus ? 'kb-focus' : ''}`;
     card.dataset.pickerIdx = String(idx);
-    card.title = `${s.name} (${meta.label} · ${s.id})`;
+    card.dataset.sortKey = s.id;
+    card.title = `${s.name} (${meta.label} · ${s.id}) · 长按拖动可调整顺序`;
     card.innerHTML = `
       <span class="site-card-icon ${meta.cls}">${meta.label}</span>
       <div class="site-card-body">
@@ -1224,6 +1376,17 @@ function renderSitePickerModal() {
     });
     listEl.appendChild(card);
   });
+  if (filtered.length > 1) {
+    attachLongPressDragSort(listEl, {
+      itemSelector: '.site-card-item[data-sort-key]',
+      getKey: (el) => el.dataset.sortKey,
+      onReorder: async (nextIds) => {
+        state.sources = await invoke('reorder_sources', { ids: nextIds });
+        renderSitePickerModal();
+        renderSettingsSourcesList();
+      },
+    });
+  }
   if (state.pickerKbIndex >= 0) {
     listEl.querySelector(`[data-picker-idx="${state.pickerKbIndex}"]`)?.scrollIntoView({ block: 'nearest' });
   }
@@ -1768,6 +1931,7 @@ async function refreshSources() {
         pill.type = 'button';
         pill.className = `live-source-pill ${l.id === activeLiveId ? 'active' : ''}`;
         pill.dataset.liveId = l.id;
+        pill.title = '长按拖动可自由调整直播源顺序';
         pill.textContent = l.name;
         pill.addEventListener('click', () => {
           liveSel.value = l.id;
@@ -1812,6 +1976,16 @@ async function refreshSources() {
     });
     liveSel.value = activeLiveId;
     syncLivePickerUi(activeLiveId);
+    if (liveDrawer && state.lives.length > 1) {
+      attachLongPressDragSort(liveDrawer, {
+        itemSelector: '.live-source-pill[data-live-id]',
+        getKey: (el) => el.dataset.liveId,
+        onReorder: async (nextIds) => {
+          state.lives = await invoke('reorder_lives', { ids: nextIds });
+          await refreshSources();
+        },
+      });
+    }
   }
 }
 
@@ -8532,7 +8706,9 @@ function renderMusicSourcesManagerList() {
     const health = getSourceHealthInfo(s);
     const row = document.createElement('div');
     row.className = 'music-tree-row';
-    row.style.cursor = 'default';
+    row.dataset.sortKey = s.id;
+    row.title = '长按拖动可调整音源顺序';
+    row.style.cursor = 'grab';
     row.innerHTML = `
       <span class="music-tree-index">${String(idx + 1).padStart(2, '0')}</span>
       <div class="music-tree-info">
@@ -8558,6 +8734,17 @@ function renderMusicSourcesManagerList() {
     };
     listEl.appendChild(row);
   });
+  if (musicPool.length > 1) {
+    attachLongPressDragSort(listEl, {
+      itemSelector: '.music-tree-row[data-sort-key]',
+      getKey: (el) => el.dataset.sortKey,
+      onReorder: async (nextIds) => {
+        state.sources = await invoke('reorder_sources', { ids: nextIds });
+        renderMusicSourcesManagerList();
+        await loadMusicHub(true);
+      },
+    });
+  }
 }
 
 async function loadMusicHub(forceReload = false) {
@@ -8598,14 +8785,16 @@ async function loadMusicHub(forceReload = false) {
     srcPickerBtn.textContent = curSrcObj ? `音源：${curSrcObj.name || curSrcObj.id} ▾` : '音源：未导入 ▾';
   }
 
-  const musicSrcSig = `${_musicHubState.selectedSourceId}|` + musicOnly.slice(0, 32).map((s) => `${s.id}:${s.name || ''}`).join(',');
+  const musicSrcSig = `${_musicHubState.selectedSourceId}|` + musicOnly.map((s) => `${s.id}:${s.name || ''}`).join(',');
   if (forceReload || srcBar.dataset.srcSig !== musicSrcSig) {
     srcBar.dataset.srcSig = musicSrcSig;
     const srcFrag = document.createDocumentFragment();
-    for (const s of musicOnly.slice(0, 32)) {
+    for (const s of musicOnly) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'music-src-pill' + (s.id === _musicHubState.selectedSourceId ? ' active' : '');
+      btn.dataset.sourceId = s.id;
+      btn.title = `${s.name || s.id} · 长按拖动可自由调整音源顺序`;
       btn.textContent = s.name || s.id;
       btn.onclick = () => {
         srcBar.classList.add('hidden');
@@ -8622,6 +8811,18 @@ async function loadMusicHub(forceReload = false) {
       srcFrag.appendChild(btn);
     }
     srcBar.replaceChildren(srcFrag);
+    if (musicOnly.length > 1) {
+      attachLongPressDragSort(srcBar, {
+        itemSelector: '.music-src-pill[data-source-id]',
+        getKey: (el) => el.dataset.sourceId,
+        onReorder: async (nextIds) => {
+          state.sources = await invoke('reorder_sources', { ids: nextIds });
+          _musicHubState.sources = state.sources.filter((x) => x.enabled !== false && _isMusicSourceItem(x));
+          srcBar.dataset.srcSig = '';
+          renderMusicSourcesManagerList();
+        },
+      });
+    }
     renderMusicSourcesManagerList();
   }
 

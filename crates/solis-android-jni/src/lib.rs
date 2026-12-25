@@ -510,6 +510,24 @@ async fn dispatch(core: &Arc<SolisCore>, method: &str, payload: Value) -> Result
             let sources = core.store.reorder_source_groups(groups).await?;
             Ok(serde_json::to_value(sources)?)
         }
+        "reorder_sources" => {
+            let ids: Vec<String> = payload
+                .get("ids")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
+                .unwrap_or_default();
+            let sources = core.store.reorder_sources(ids).await?;
+            Ok(serde_json::to_value(sources)?)
+        }
+        "reorder_lives" => {
+            let ids: Vec<String> = payload
+                .get("ids")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
+                .unwrap_or_default();
+            let lives = core.store.reorder_lives(ids).await?;
+            Ok(serde_json::to_value(lives)?)
+        }
         
         "toggle_source" => {
             let id = req_str(&payload, "id")?;

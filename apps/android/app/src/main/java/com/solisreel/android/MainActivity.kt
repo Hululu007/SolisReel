@@ -22,9 +22,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.media.AudioManager
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.snapshotFlow
@@ -2424,6 +2426,32 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                             .fillMaxWidth()
                                             .heightIn(max = 220.dp)
                                     ) {
+                                        val allRealGroups = remember(sources) { sources.map { it.group }.distinct() }
+                                        var draggingGroup by remember { mutableStateOf<String?>(null) }
+                                        var dragAccX by remember { mutableFloatStateOf(0f) }
+                                        var dragAccY by remember { mutableFloatStateOf(0f) }
+                                        var dragOrder by remember(visibleGroups) { mutableStateOf(visibleGroups) }
+                                        fun persistGroupOrder(newVisible: List<String>) {
+                                            val visReal = newVisible.filter { it != "全部" }
+                                            if (visReal.size < 2) return
+                                            val visSet = visReal.toSet()
+                                            val merged = allRealGroups.toMutableList()
+                                            var vi = 0
+                                            for (i in merged.indices) {
+                                                if (merged[i] in visSet && vi < visReal.size) {
+                                                    merged[i] = visReal[vi++]
+                                                }
+                                            }
+                                            scope.launch {
+                                                withContext(Dispatchers.IO) {
+                                                    SolisNative.call(
+                                                        "reorder_source_groups",
+                                                        JSONObject().put("groups", JSONArray(merged))
+                                                    )
+                                                }
+                                                sources = loadVodSources()
+                                            }
+                                        }
                                         LazyVerticalGrid(
                                             columns = GridCells.Fixed(2),
                                             contentPadding = PaddingValues(8.dp),
@@ -2431,14 +2459,17 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                             verticalArrangement = Arrangement.spacedBy(6.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            items(visibleGroups.size) { gIdx ->
-                                                val g = visibleGroups[gIdx]
+                                            items(dragOrder.size, key = { dragOrder[it] }) { gIdx ->
+                                                val g = dragOrder[gIdx]
                                                 val isCurGroup = g == selectedGroup
+                                                val isDragging = draggingGroup == g
                                                 val cnt = groupCounts[g] ?: 0
                                                 Surface(
                                                     onClick = {
-                                                        selectedGroup = g
-                                                        groupPanelExpanded = false
+                                                        if (draggingGroup == null) {
+                                                            selectedGroup = g
+                                                            groupPanelExpanded = false
+                                                        }
                                                     },
                                                     shape = RoundedCornerShape(999.dp),
                                                     color = if (isCurGroup) {
@@ -2446,10 +2477,76 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                     } else {
                                                         MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
                                                     },
-                                                    border = if (isCurGroup) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                                    border = if (isDragging) {
+                                                        BorderStroke(1.6.dp, MaterialTheme.colorScheme.primary)
+                                                    } else if (isCurGroup) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(38.dp).tvFocusHighlight()
+                                                        .height(38.dp)
+                                                        .zIndex(if (isDragging) 10f else 0f)
+                                                        .graphicsLayer {
+                                                            if (isDragging) {
+                                                                scaleX = 1.05f
+                                                                scaleY = 1.05f
+                                                                translationX = dragAccX
+                                                                translationY = dragAccY
+                                                            }
+                                                        }
+                                                        .then(
+                                                            if (g != "全部" && dragOrder.size > 2) {
+                                                                Modifier.pointerInput(g) {
+                                                                    detectDragGesturesAfterLongPress(
+                                                                        onDragStart = {
+                                                                            draggingGroup = g
+                                                                            dragAccX = 0f
+                                                                            dragAccY = 0f
+                                                                        },
+                                                                        onDragEnd = {
+                                                                            val finalOrder = dragOrder
+                                                                            draggingGroup = null
+                                                                            dragAccX = 0f
+                                                                            dragAccY = 0f
+                                                                            persistGroupOrder(finalOrder)
+                                                                        },
+                                                                        onDragCancel = {
+                                                                            draggingGroup = null
+                                                                            dragAccX = 0f
+                                                                            dragAccY = 0f
+                                                                        },
+                                                                        onDrag = { change, dragAmount ->
+                                                                            change.consume()
+                                                                            dragAccX += dragAmount.x
+                                                                            dragAccY += dragAmount.y
+                                                                            val curPos = dragOrder.indexOf(g)
+                                                                            if (curPos <= 0) return@detectDragGesturesAfterLongPress
+                                                                            val stepX = 140f
+                                                                            val stepY = 56f
+                                                                            var targetPos = curPos
+                                                                            if (dragAccY > stepY && curPos + 2 < dragOrder.size) {
+                                                                                targetPos = curPos + 2
+                                                                                dragAccY -= stepY
+                                                                            } else if (dragAccY < -stepY && curPos - 2 >= 1) {
+                                                                                targetPos = curPos - 2
+                                                                                dragAccY += stepY
+                                                                            } else if (dragAccX > stepX && curPos + 1 < dragOrder.size) {
+                                                                                targetPos = curPos + 1
+                                                                                dragAccX -= stepX
+                                                                            } else if (dragAccX < -stepX && curPos - 1 >= 1) {
+                                                                                targetPos = curPos - 1
+                                                                                dragAccX += stepX
+                                                                            }
+                                                                            if (targetPos != curPos) {
+                                                                                val mutable = dragOrder.toMutableList()
+                                                                                val moved = mutable.removeAt(curPos)
+                                                                                mutable.add(targetPos, moved)
+                                                                                dragOrder = mutable
+                                                                            }
+                                                                        }
+                                                                    )
+                                                                }
+                                                            } else Modifier
+                                                        )
+                                                        .tvFocusHighlight()
                                                 ) {
                                                     Row(
                                                         modifier = Modifier
@@ -2485,77 +2582,6 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                     }
                                                 }
                                             }
-                                        }
-                                    }
-                                }
-
-                                // 分组排序条：仅在选中具体分组时紧凑显示
-                                val allRealGroups = remember(sources) { sources.map { it.group }.distinct() }
-                                val curIdx = allRealGroups.indexOf(selectedGroup)
-                                if (selectedGroup != "全部" && allRealGroups.size > 1 && curIdx >= 0) {
-                                    fun applyGroupOrder(newOrder: List<String>) {
-                                        scope.launch {
-                                            withContext(Dispatchers.IO) {
-                                                SolisNative.call(
-                                                    "reorder_source_groups",
-                                                    JSONObject().put("groups", JSONArray(newOrder))
-                                                )
-                                            }
-                                            sources = loadVodSources()
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "当前分组排序",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        OutlinedButton(
-                                            onClick = {
-                                                val next = allRealGroups.toMutableList()
-                                                val tmp = next[curIdx - 1]
-                                                next[curIdx - 1] = next[curIdx]
-                                                next[curIdx] = tmp
-                                                applyGroupOrder(next)
-                                            },
-                                            enabled = curIdx > 0,
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(26.dp).tvFocusHighlight()
-                                        ) {
-                                            Text("← 前移", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        OutlinedButton(
-                                            onClick = {
-                                                val next = allRealGroups.toMutableList()
-                                                val tmp = next[curIdx + 1]
-                                                next[curIdx + 1] = next[curIdx]
-                                                next[curIdx] = tmp
-                                                applyGroupOrder(next)
-                                            },
-                                            enabled = curIdx < allRealGroups.lastIndex,
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(26.dp).tvFocusHighlight()
-                                        ) {
-                                            Text("后移 →", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        OutlinedButton(
-                                            onClick = {
-                                                val next = allRealGroups.toMutableList()
-                                                val item = next.removeAt(curIdx)
-                                                next.add(0, item)
-                                                applyGroupOrder(next)
-                                            },
-                                            enabled = curIdx > 0,
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(26.dp).tvFocusHighlight()
-                                        ) {
-                                            Text("置顶", style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
                                 }
@@ -3626,6 +3652,8 @@ fun LiveScreen(
                                 )
                             }
                         }
+                        var draggingLiveKey by remember { mutableStateOf<String?>(null) }
+                        var liveDragAccY by remember { mutableFloatStateOf(0f) }
                         DropdownMenu(
                             expanded = showLiveSourceMenu,
                             onDismissRequest = { showLiveSourceMenu = false },
@@ -3635,13 +3663,64 @@ fun LiveScreen(
                         ) {
                             sourceItems.forEach { (src, displayName) ->
                                 val isCur = src.key == selectedLiveKey
+                                val isDraggingLive = draggingLiveKey == src.key
                                 DropdownMenuItem(
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                                    modifier = Modifier
+                                        .zIndex(if (isDraggingLive) 10f else 0f)
+                                        .graphicsLayer {
+                                            if (isDraggingLive) {
+                                                scaleX = 1.04f
+                                                scaleY = 1.04f
+                                                translationY = liveDragAccY
+                                            }
+                                        }
+                                        .pointerInput(src.key) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    draggingLiveKey = src.key
+                                                    liveDragAccY = 0f
+                                                },
+                                                onDragEnd = {
+                                                    val ids = liveSources.map { it.key }
+                                                    draggingLiveKey = null
+                                                    liveDragAccY = 0f
+                                                    scope.launch(Dispatchers.IO) {
+                                                        SolisNative.call("reorder_lives", JSONObject().put("ids", JSONArray(ids)))
+                                                    }
+                                                },
+                                                onDragCancel = {
+                                                    draggingLiveKey = null
+                                                    liveDragAccY = 0f
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    liveDragAccY += dragAmount.y
+                                                    val curPos = liveSources.indexOfFirst { it.key == src.key }
+                                                    if (curPos < 0) return@detectDragGesturesAfterLongPress
+                                                    val step = 64f
+                                                    if (liveDragAccY > step && curPos + 1 < liveSources.size) {
+                                                        val m = liveSources.toMutableList()
+                                                        val mv = m.removeAt(curPos)
+                                                        m.add(curPos + 1, mv)
+                                                        liveSources = m
+                                                        liveDragAccY -= step
+                                                    } else if (liveDragAccY < -step && curPos - 1 >= 0) {
+                                                        val m = liveSources.toMutableList()
+                                                        val mv = m.removeAt(curPos)
+                                                        m.add(curPos - 1, mv)
+                                                        liveSources = m
+                                                        liveDragAccY += step
+                                                    }
+                                                }
+                                            )
+                                        },
                                     text = {
                                         Surface(
                                             shape = RoundedCornerShape(999.dp),
                                             color = if (isCur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                            border = if (isCur) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                            border = if (isDraggingLive) BorderStroke(1.6.dp, MaterialTheme.colorScheme.primary)
+                                            else if (isCur) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
@@ -3656,6 +3735,7 @@ fun LiveScreen(
                                         }
                                     },
                                     onClick = {
+                                        if (draggingLiveKey != null) return@DropdownMenuItem
                                         showLiveSourceMenu = false
                                         if (src.key != selectedLiveKey) {
                                             selectedLiveKey = src.key

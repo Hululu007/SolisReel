@@ -14,6 +14,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -4825,6 +4828,8 @@ fun MusicHubScreen(
                                 )
                             }
                         }
+                        var draggingMusicSrcId by remember { mutableStateOf<String?>(null) }
+                        var musicDragAccY by remember { mutableFloatStateOf(0f) }
                         DropdownMenu(
                             expanded = showSourceMenu,
                             onDismissRequest = { showSourceMenu = false },
@@ -4832,14 +4837,65 @@ fun MusicHubScreen(
                         ) {
                             musicSources.forEach { src ->
                                 val isCurSrc = src.id == selectedSourceId
+                                val isDraggingMusic = draggingMusicSrcId == src.id
                                 DropdownMenuItem(
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
-                                    modifier = Modifier.musicTvFocusRing(cornerRadius = 999.dp, focusedScale = 1.03f),
+                                    modifier = Modifier
+                                        .zIndex(if (isDraggingMusic) 10f else 0f)
+                                        .graphicsLayer {
+                                            if (isDraggingMusic) {
+                                                scaleX = 1.04f
+                                                scaleY = 1.04f
+                                                translationY = musicDragAccY
+                                            }
+                                        }
+                                        .pointerInput(src.id) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    draggingMusicSrcId = src.id
+                                                    musicDragAccY = 0f
+                                                },
+                                                onDragEnd = {
+                                                    val ids = musicSources.map { it.id }
+                                                    draggingMusicSrcId = null
+                                                    musicDragAccY = 0f
+                                                    scope.launch(Dispatchers.IO) {
+                                                        SolisNative.call("reorder_sources", JSONObject().put("ids", JSONArray(ids)))
+                                                    }
+                                                },
+                                                onDragCancel = {
+                                                    draggingMusicSrcId = null
+                                                    musicDragAccY = 0f
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    musicDragAccY += dragAmount.y
+                                                    val curPos = musicSources.indexOfFirst { it.id == src.id }
+                                                    if (curPos < 0) return@detectDragGesturesAfterLongPress
+                                                    val step = 64f
+                                                    if (musicDragAccY > step && curPos + 1 < musicSources.size) {
+                                                        val m = musicSources.toMutableList()
+                                                        val mv = m.removeAt(curPos)
+                                                        m.add(curPos + 1, mv)
+                                                        musicSources = m
+                                                        musicDragAccY -= step
+                                                    } else if (musicDragAccY < -step && curPos - 1 >= 0) {
+                                                        val m = musicSources.toMutableList()
+                                                        val mv = m.removeAt(curPos)
+                                                        m.add(curPos - 1, mv)
+                                                        musicSources = m
+                                                        musicDragAccY += step
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        .musicTvFocusRing(cornerRadius = 999.dp, focusedScale = 1.03f),
                                     text = {
                                         Surface(
                                             shape = RoundedCornerShape(999.dp),
                                             color = if (isCurSrc) mt.accent else mt.surfaceSubtle,
-                                            border = if (isCurSrc) null else BorderStroke(0.8.dp, mt.borderSubtle),
+                                            border = if (isDraggingMusic) BorderStroke(1.6.dp, mt.accent)
+                                            else if (isCurSrc) null else BorderStroke(0.8.dp, mt.borderSubtle),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
@@ -4854,6 +4910,7 @@ fun MusicHubScreen(
                                         }
                                     },
                                     onClick = {
+                                        if (draggingMusicSrcId != null) return@DropdownMenuItem
                                         showSourceMenu = false
                                         selectedSourceId = src.id
                                     }

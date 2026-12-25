@@ -251,6 +251,76 @@ impl LocalStore {
             self.flush_locked(&guard).await?;
             Ok(guard.sources.clone())
     }
+
+    pub async fn reorder_sources(&self, ordered_ids: Vec<String>) -> Result<Vec<SourceSite>> {
+        let mut guard = self.data.write().await;
+        if ordered_ids.len() < 2 {
+            return Ok(guard.sources.clone());
+        }
+        let mut wanted_unique: Vec<String> = Vec::with_capacity(ordered_ids.len());
+        let mut wanted_set: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for id in ordered_ids {
+            if wanted_set.insert(id.clone()) {
+                wanted_unique.push(id);
+            }
+        }
+        let mut slots: Vec<usize> = Vec::new();
+        let mut by_id: std::collections::HashMap<String, SourceSite> = std::collections::HashMap::new();
+        for (idx, src) in guard.sources.iter().enumerate() {
+            if wanted_set.contains(&src.id) {
+                slots.push(idx);
+                by_id.insert(src.id.clone(), src.clone());
+            }
+        }
+        let mut ordered_items: Vec<SourceSite> = Vec::with_capacity(slots.len());
+        for id in wanted_unique {
+            if let Some(item) = by_id.remove(&id) {
+                ordered_items.push(item);
+            }
+        }
+        if slots.len() == ordered_items.len() {
+            for (slot, item) in slots.into_iter().zip(ordered_items.into_iter()) {
+                guard.sources[slot] = item;
+            }
+            self.flush_locked(&guard).await?;
+        }
+        Ok(guard.sources.clone())
+    }
+
+    pub async fn reorder_lives(&self, ordered_ids: Vec<String>) -> Result<Vec<LiveSource>> {
+        let mut guard = self.data.write().await;
+        if ordered_ids.len() < 2 {
+            return Ok(guard.lives.clone());
+        }
+        let mut wanted_unique: Vec<String> = Vec::with_capacity(ordered_ids.len());
+        let mut wanted_set: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for id in ordered_ids {
+            if wanted_set.insert(id.clone()) {
+                wanted_unique.push(id);
+            }
+        }
+        let mut slots: Vec<usize> = Vec::new();
+        let mut by_id: std::collections::HashMap<String, LiveSource> = std::collections::HashMap::new();
+        for (idx, lv) in guard.lives.iter().enumerate() {
+            if wanted_set.contains(&lv.id) {
+                slots.push(idx);
+                by_id.insert(lv.id.clone(), lv.clone());
+            }
+        }
+        let mut ordered_items: Vec<LiveSource> = Vec::with_capacity(slots.len());
+        for id in wanted_unique {
+            if let Some(item) = by_id.remove(&id) {
+                ordered_items.push(item);
+            }
+        }
+        if slots.len() == ordered_items.len() {
+            for (slot, item) in slots.into_iter().zip(ordered_items.into_iter()) {
+                guard.lives[slot] = item;
+            }
+            self.flush_locked(&guard).await?;
+        }
+        Ok(guard.lives.clone())
+    }
     pub async fn toggle_source(&self, id: &str, enabled: bool) -> Result<Vec<SourceSite>> {
         let mut guard = self.data.write().await;
         if let Some(s) = guard.sources.iter_mut().find(|s| s.id == id) {
