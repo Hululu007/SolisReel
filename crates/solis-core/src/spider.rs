@@ -203,6 +203,33 @@ impl SpiderRuntimeManager {
             executable_path: unidbg_installed.then_some(core_jar),
             detail: Some(unidbg_detail),
         });
+        let ytdlp_dir = self.runtimes_dir().join("ytdlp");
+        let ytdlp_exe = ytdlp_dir.join("yt-dlp.exe");
+        let ytdlp_installed = ytdlp_exe.is_file();
+        components.push(RuntimeComponentInfo {
+            kind: "ytdlp".to_string(),
+            name: "网页视频解析插件 (yt-dlp)".to_string(),
+            installed: ytdlp_installed,
+            running: ytdlp_installed,
+            bridge_url: None,
+            install_dir: ytdlp_dir,
+            executable_path: ytdlp_installed.then_some(ytdlp_exe),
+            detail: Some(if ytdlp_installed { "ready (libmpv 自动调用，支持网页直链硬解)".to_string() } else { "not installed (点击「一键安装」后支持 YouTube/B站/网页直链)".to_string() }),
+        });
+
+        let shaders_dir = self.runtimes_dir().join("shaders");
+        let fsrcnnx = shaders_dir.join("FSRCNNX_x2_8-0-4-1.glsl");
+        let shaders_installed = fsrcnnx.is_file();
+        components.push(RuntimeComponentInfo {
+            kind: "shaders".to_string(),
+            name: "GLSL 超分着色器 (Anime4K / FSRCNNX)".to_string(),
+            installed: shaders_installed,
+            running: shaders_installed,
+            bridge_url: None,
+            install_dir: shaders_dir,
+            executable_path: shaders_installed.then_some(fsrcnnx),
+            detail: Some(if shaders_installed { "ready (可在设置/播放器切换 Anime4K 与 FSRCNNX)".to_string() } else { "not installed (点击「一键安装」开启 4K 动漫/影视超分)".to_string() }),
+        });
 
         components
     }

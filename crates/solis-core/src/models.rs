@@ -46,14 +46,14 @@ impl SourceSite {
     pub fn is_media_server(&self) -> bool {
         matches!(
             self.source_type.as_str(),
-            "emby" | "jellyfin" | "webdav"
+            "emby" | "jellyfin" | "webdav" | "plex"
         )
     }
 
     pub fn is_direct_http(&self) -> bool {
         matches!(
             self.source_type.as_str(),
-            "maccms_v10" | "maccms_xml" | "tvbox_t4" | "emby" | "jellyfin" | "webdav"
+            "maccms_v10" | "maccms_xml" | "tvbox_t4" | "emby" | "jellyfin" | "webdav" | "plex"
         )
     }
 }
@@ -280,6 +280,18 @@ pub struct AppSettings {
     /// 是否启用老板键（Alt+Q 一键暂停并最小化窗口）
     #[serde(default = "default_true_val")]
     pub boss_key_enabled: bool,
+#[serde(default)]
+pub audio_passthrough: bool,
+#[serde(default = "default_shader_preset_val")]
+pub shader_preset: String,
+#[serde(default)]
+pub webdav_sync_url: String,
+#[serde(default)]
+pub webdav_sync_user: String,
+#[serde(default)]
+pub webdav_sync_pass: String,
+#[serde(default = "default_webdav_sync_path_val")]
+pub webdav_sync_path: String,
 }
 
 fn default_aspect_mode_val() -> String {
@@ -288,6 +300,14 @@ fn default_aspect_mode_val() -> String {
 
 fn default_true_val() -> bool {
     true
+}
+
+fn default_shader_preset_val() -> String {
+    "off".to_string()
+}
+
+fn default_webdav_sync_path_val() -> String {
+    "/SolisReel/backup.json".to_string()
 }
 
 impl Default for AppSettings {
@@ -325,6 +345,12 @@ impl Default for AppSettings {
             blocked_keywords: String::new(),
             live_user_agent: String::new(),
             boss_key_enabled: true,
+audio_passthrough: false,
+shader_preset: "off".to_string(),
+webdav_sync_url: String::new(),
+webdav_sync_user: String::new(),
+webdav_sync_pass: String::new(),
+webdav_sync_path: "/SolisReel/backup.json".to_string(),
         }
     }
 }

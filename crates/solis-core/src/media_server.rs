@@ -173,6 +173,9 @@ pub async fn connect_and_build_source(
     api_key: Option<&str>,
 ) -> Result<SourceSite> {
     let kind_norm = kind.trim().to_ascii_lowercase();
+if kind_norm == "plex" {
+    return crate::plex::connect_and_build_source(client, name, server_url, api_key).await;
+}
     if !matches!(kind_norm.as_str(), "emby" | "jellyfin" | "webdav") {
         return Err(anyhow!("不支持的媒体库类型: {kind}（仅支持 emby / jellyfin / webdav）"));
     }
@@ -1138,6 +1141,7 @@ pub async fn fetch_home_bundle(client: &Client, source: &SourceSite) -> Result<H
     match source.source_type.as_str() {
         "emby" | "jellyfin" => emby_fetch_home(client, source).await,
         "webdav" => webdav_fetch_home(client, source).await,
+"plex" => crate::plex::fetch_home_bundle(client, source).await,
         other => Err(anyhow!("未知媒体库类型: {other}")),
     }
 }
@@ -1151,6 +1155,7 @@ pub async fn fetch_category(
     match source.source_type.as_str() {
         "emby" | "jellyfin" => emby_fetch_category(client, source, type_id, page).await,
         "webdav" => webdav_fetch_category(client, source, type_id).await,
+"plex" => crate::plex::fetch_category(client, source, type_id, page).await,
         other => Err(anyhow!("未知媒体库类型: {other}")),
     }
 }
@@ -1159,6 +1164,7 @@ pub async fn fetch_detail(client: &Client, source: &SourceSite, vod_id: &str) ->
     match source.source_type.as_str() {
         "emby" | "jellyfin" => emby_fetch_detail(client, source, vod_id).await,
         "webdav" => webdav_fetch_detail(client, source, vod_id).await,
+"plex" => crate::plex::fetch_detail(client, source, vod_id).await,
         other => Err(anyhow!("未知媒体库类型: {other}")),
     }
 }
@@ -1167,6 +1173,7 @@ pub async fn search_single(client: &Client, source: &SourceSite, keyword: &str) 
     match source.source_type.as_str() {
         "emby" | "jellyfin" => emby_search(client, source, keyword).await,
         "webdav" => webdav_search(client, source, keyword).await,
+        "plex" => crate::plex::search_single(client, source, keyword).await,
         other => Err(anyhow!("未知媒体库类型: {other}")),
     }
 }
@@ -1175,6 +1182,7 @@ pub async fn resolve_play(client: &Client, source: &SourceSite, raw_url: &str) -
     match source.source_type.as_str() {
         "emby" | "jellyfin" => emby_resolve_play(source, raw_url).await,
         "webdav" => webdav_resolve_play(client, source, raw_url).await,
+        "plex" => crate::plex::resolve_play(client, source, raw_url).await,
         other => Err(anyhow!("未知媒体库类型: {other}")),
     }
 }

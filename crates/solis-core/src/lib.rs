@@ -7,6 +7,8 @@ pub mod spider;
 pub mod logger;
 pub mod media_extras;
 pub mod media_server;
+pub mod plex;
+pub mod webdav_sync;
 
 pub use models::*;
 pub use relay::RelayServer;
