@@ -81,15 +81,8 @@ jobs:
           Copy-Item "runtimes\python\spider_py_bridge.py" "dist\SolisReel\runtimes\python\"
           New-Item -ItemType Directory -Force -Path "dist\SolisReel\runtimes\jvm\libs" | Out-Null
           $mavenJars = @(
-            "com/squareup/okhttp3/okhttp/3.14.9/okhttp-3.14.9.jar",
-            "com/squareup/okio/okio/1.17.5/okio-1.17.5.jar",
-            "com/google/code/gson/gson/2.10.1/gson-2.10.1.jar",
-            "org/jsoup/jsoup/1.17.2/jsoup-1.17.2.jar",
-            "org/json/json/20180813/json-20180813.jar",
             "org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar",
-            "org/slf4j/slf4j-simple/2.0.16/slf4j-simple-2.0.16.jar",
-            "org/bouncycastle/bcprov-jdk18on/1.78.1/bcprov-jdk18on-1.78.1.jar",
-            "org/xerial/sqlite-jdbc/3.46.1.0/sqlite-jdbc-3.46.1.0.jar"
+            "org/slf4j/slf4j-simple/2.0.16/slf4j-simple-2.0.16.jar"
           )
           foreach ($jar in $mavenJars) {
             $fileName = Split-Path $jar -Leaf
@@ -183,10 +176,10 @@ jobs:
           & $jlinkExe --add-modules $mods --strip-debug --no-man-pages --no-header-files --compress=2 --output $jreTarget
           if ($LASTEXITCODE -ne 0) { throw "jlink trimmed JRE failed" }
 
-          # 2. Node.js 20 (single node.exe only, drop npm/node_modules)
-          Write-Host "Bundling Node.js 20.18.1 (node.exe only)..."
+          # 2. Node.js 24 (single node.exe only, drop npm/node_modules)
+          Write-Host "Bundling Node.js 24.24.0 (node.exe only)..."
           $nodeZip = Join-Path $tmp "node20.zip"
-          Invoke-WebRequest -Uri "https://nodejs.org/dist/v20.18.1/node-v20.18.1-win-x64.zip" -OutFile $nodeZip
+          Invoke-WebRequest -Uri "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip" -OutFile $nodeZip
           $nodeExtract = Join-Path $tmp "node-extract"
           Expand-Archive -Path $nodeZip -DestinationPath $nodeExtract -Force
           $nodeExe = Get-ChildItem -Path $nodeExtract -Recurse -Filter "node.exe" | Select-Object -First 1
@@ -197,10 +190,10 @@ jobs:
             if (Test-Path $sysDll) { Copy-Item $sysDll "$jsTarget\$dllName" -Force }
           }
 
-          # 3. Python 3.12 Embed + spider deps (clean pip & __pycache__ after install)
-          Write-Host "Bundling Python 3.12.8 embed + spider deps..."
+          # 3. Python 3.14 Embed + spider deps (clean pip & __pycache__ after install)
+          Write-Host "Bundling Python 3.14.9 embed + spider deps..."
           $pyZip = Join-Path $tmp "py312.zip"
-          Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip" -OutFile $pyZip
+          Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.14.9/python-3.14.9-embed-amd64.zip" -OutFile $pyZip
           $pyTarget = Join-Path $rtDir "python"
           Expand-Archive -Path $pyZip -DestinationPath $pyTarget -Force
           Get-ChildItem -Path $pyTarget -Filter "python*._pth" | ForEach-Object {

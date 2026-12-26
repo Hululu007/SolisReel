@@ -549,9 +549,9 @@ impl RuntimeHost {
                 }
                 on_progress(5, "准备下载 Node.js（优先国内镜像）...");
                 let node_urls = vec![
-                    "https://mirrors.tuna.tsinghua.edu.cn/nodejs-release/v20.18.1/node-v20.18.1-win-x64.zip".to_string(),
-                    "https://npmmirror.com/mirrors/node/v20.18.1/node-v20.18.1-win-x64.zip".to_string(),
-                    "https://nodejs.org/dist/v20.18.1/node-v20.18.1-win-x64.zip".to_string(),
+                    "https://mirrors.tuna.tsinghua.edu.cn/nodejs-release/v24.24.0/node-v24.24.0-win-x64.zip".to_string(),
+                    "https://npmmirror.com/mirrors/node/v24.24.0/node-v24.24.0-win-x64.zip".to_string(),
+                    "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip".to_string(),
                 ];
                 download_with_mirrors_progress(client, &node_urls, &node_zip, |dl, total| {
                     let dl_mb = dl as f64 / (1024.0 * 1024.0);
@@ -584,9 +584,9 @@ impl RuntimeHost {
                 let py_zip = py_dir.join("_python.zip");
                 on_progress(5, "准备下载 Python（优先国内镜像）...");
                 let py_urls = vec![
-                    "https://mirrors.huaweicloud.com/python/3.12.8/python-3.12.8-embed-amd64.zip".to_string(),
-                    "https://npmmirror.com/mirrors/python/3.12.8/python-3.12.8-embed-amd64.zip".to_string(),
-                    "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip".to_string(),
+                    "https://mirrors.huaweicloud.com/python/3.14.9/python-3.14.9-embed-amd64.zip".to_string(),
+                    "https://npmmirror.com/mirrors/python/3.14.9/python-3.14.9-embed-amd64.zip".to_string(),
+                    "https://www.python.org/ftp/python/3.14.9/python-3.14.9-embed-amd64.zip".to_string(),
                 ];
                 download_with_mirrors_progress(client, &py_urls, &py_zip, |dl, total| {
                     let dl_mb = dl as f64 / (1024.0 * 1024.0);
