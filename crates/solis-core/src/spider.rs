@@ -1276,7 +1276,7 @@ mod tests {
 
         let manager = SpiderRuntimeManager::new(base_dir.clone(), Client::new());
         let list = manager.inspect_components();
-        assert_eq!(list.len(), 4);
+        assert_eq!(list.len(), 6);
         for item in &list {
             assert!(
                 item.installed,
@@ -1424,7 +1424,7 @@ mod tests {
 
         let manager = SpiderRuntimeManager::new(base_dir.clone(), Client::new());
         let comps1 = manager.inspect_components();
-        assert_eq!(comps1.len(), 4);
+        assert_eq!(comps1.len(), 6);
         let u1 = comps1.iter().find(|c| c.kind == "unidbg").expect("missing unidbg component");
         assert!(!u1.installed);
 
