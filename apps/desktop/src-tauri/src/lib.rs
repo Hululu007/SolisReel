@@ -1389,10 +1389,10 @@ async fn webdav_sync_push(
     remote_path: String,
 ) -> Result<String, String> {
     let mut settings = state.core.store.get_settings().await;
-    settings.webdav_url = url.trim().to_string();
-    settings.webdav_username = username.trim().to_string();
-    settings.webdav_password = password.clone();
-    settings.webdav_remote_path = remote_path.trim().to_string();
+    settings.webdav_sync_url = url.trim().to_string();
+    settings.webdav_sync_user = username.trim().to_string();
+    settings.webdav_sync_pass = password.clone();
+    settings.webdav_sync_path = remote_path.trim().to_string();
     let _ = state.core.store.save_settings(settings).await;
     let payload = state
         .core
@@ -1414,10 +1414,10 @@ async fn webdav_sync_pull(
     remote_path: String,
 ) -> Result<String, String> {
     let mut settings = state.core.store.get_settings().await;
-    settings.webdav_url = url.trim().to_string();
-    settings.webdav_username = username.trim().to_string();
-    settings.webdav_password = password.clone();
-    settings.webdav_remote_path = remote_path.trim().to_string();
+    settings.webdav_sync_url = url.trim().to_string();
+    settings.webdav_sync_user = username.trim().to_string();
+    settings.webdav_sync_pass = password.clone();
+    settings.webdav_sync_path = remote_path.trim().to_string();
     let _ = state.core.store.save_settings(settings).await;
     let raw = solis_core::webdav_sync::pull_backup(&state.core.client, &url, &username, &password, &remote_path)
         .await
