@@ -4470,6 +4470,9 @@ fn update_mirror_prefixes() -> Vec<String> {
         format!("https{sep}{}/", ["hk", "gh-proxy", "com"].join(".")),
         format!("https{sep}{}/", ["gh-proxy", "org"].join(".")),
         format!("https{sep}{}/", ["ghproxy", "net"].join(".")),
+        format!("https{sep}{}/", ["ghproxy", "homeboyc", "cn"].join(".")),
+        format!("https{sep}{}/", ["github", "akams", "cn"].join(".")),
+        format!("https{sep}{}/", ["gh", "llkk", "cc"].join(".")),
         String::new(),
     ]
 }
@@ -5014,7 +5017,7 @@ async fn download_and_install_update(
         candidate_urls.insert(0, (url.clone(), "默认节点".to_string()));
     }
 
-    // 1. 并发 64KB Range 测速，按吞吐/耗时优选最快支持 206 Range 的节点
+    // 1. 并发 512KB Range 测速，按真实吞吐优选最快支持 206 Range 的节点
     let mut probe_tasks = tokio::task::JoinSet::new();
     for (cand_url, label) in candidate_urls.clone() {
         let client = state.core.client.clone();
@@ -5023,8 +5026,8 @@ async fn download_and_install_update(
             let resp = client
                 .get(&cand_url)
                 .header("User-Agent", "SolisReel-Updater")
-                .header("Range", "bytes=0-65535")
-                .timeout(std::time::Duration::from_secs(7))
+                .header("Range", "bytes=0-524287")
+                .timeout(std::time::Duration::from_secs(8))
                 .send()
                 .await
                 .ok()?;
@@ -5045,47 +5048,52 @@ async fn download_and_install_update(
                 return None;
             }
             let elapsed_ms = t0.elapsed().as_millis().max(1) as u64;
-            Some((cand_url, label, supports_range, total, elapsed_ms))
+            let speed_bps = (bytes.len() as u64).saturating_mul(1000) / elapsed_ms;
+            Some((cand_url, label, supports_range, total, elapsed_ms, speed_bps))
         });
     }
 
-    let mut probed: Vec<(String, String, bool, u64, u64)> = Vec::new();
-    let probe_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(7);
+    let mut probed: Vec<(String, String, bool, u64, u64, u64)> = Vec::new();
+    let probe_deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
     while let Ok(Some(res)) = tokio::time::timeout_at(probe_deadline, probe_tasks.join_next()).await {
         if let Ok(Some(item)) = res {
             probed.push(item);
-            // 若已有 3 个可用 Range 节点且耗时 < 1.2s，直接开跑不浪费时间等慢节点
-            let fast_range_cnt = probed.iter().filter(|x| x.2 && x.4 < 1200).count();
+            // 若已有 3 个可用 Range 节点且吞吐 >= 500 KB/s，直接开跑不浪费时间等慢节点
+            let fast_range_cnt = probed.iter().filter(|x| x.2 && x.5 >= 500_000).count();
             if fast_range_cnt >= 3 {
                 break;
             }
         }
     }
     probe_tasks.abort_all();
-    probed.sort_by_key(|x| x.4);
+    probed.sort_by(|a, b| b.5.cmp(&a.5));
 
-    let range_mirrors: Vec<(String, String)> = probed
+    let eligible_range: Vec<&(String, String, bool, u64, u64, u64)> = probed
         .iter()
         .filter(|x| x.2 && x.3 > 2 * 1024 * 1024)
-        .map(|x| (x.0.clone(), x.1.clone()))
         .collect();
-    let total_size = probed
+    let top_speed_bps = eligible_range.first().map(|x| x.5).unwrap_or(0);
+    let min_keep_bps = top_speed_bps.saturating_mul(35) / 100;
+    let range_mirrors: Vec<(String, String)> = eligible_range
         .iter()
-        .find(|x| x.2 && x.3 > 2 * 1024 * 1024)
-        .map(|x| x.3)
-        .unwrap_or(0);
+        .enumerate()
+        .filter(|(i, x)| *i == 0 || x.5 >= min_keep_bps)
+        .take(3)
+        .map(|(_, x)| (x.0.clone(), x.1.clone()))
+        .collect();
+    let total_size = eligible_range.first().map(|x| x.3).unwrap_or(0);
 
     let start_instant = std::time::Instant::now();
     let mut downloaded_ok = false;
 
-    // 2. 优先走 8 路并发 Range 分片下载（每片 2MB，失败自动切换备用镜像）
+    // 2. 优先走 10 路并发 Range 分片下载（每片 2MB，失败自动切换备用镜像）
     if !range_mirrors.is_empty() && total_size > 2 * 1024 * 1024 {
         let primary_label = range_mirrors[0].1.clone();
         let _ = app.emit(
             "app-update-progress",
             serde_json::json!({
                 "percent": 4,
-                "message": format!("已优选节点 {}，正在 8 路并发高速下载...", primary_label)
+                "message": format!("已优选节点 {}，正在 10 路并发高速下载...", primary_label)
             }),
         );
 
@@ -5101,11 +5109,16 @@ async fn download_and_install_update(
         .map_err(|e| format!("文件任务异常：{e}"))??;
 
         const CHUNK_SIZE: u64 = 2 * 1024 * 1024;
-        const CONCURRENCY: usize = 8;
+        const CONCURRENCY: usize = 10;
         let num_chunks = ((total_size + CHUNK_SIZE - 1) / CHUNK_SIZE) as usize;
         let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(CONCURRENCY));
         let done_bytes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
         let last_emit_ms = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let mirror_fails = std::sync::Arc::new(
+            (0..range_mirrors.len())
+                .map(|_| std::sync::atomic::AtomicU32::new(0))
+                .collect::<Vec<_>>(),
+        );
         let mirrors_arc = std::sync::Arc::new(range_mirrors);
         let zip_arc = std::sync::Arc::new(zip_path.clone());
         let mut chunk_set = tokio::task::JoinSet::new();
@@ -5121,6 +5134,7 @@ async fn download_and_install_update(
                 .map_err(|e| format!("并发信号量异常：{e}"))?;
             let client = state.core.client.clone();
             let mirrors = mirrors_arc.clone();
+            let fails_ref = mirror_fails.clone();
             let zip_p = zip_arc.clone();
             let done_ref = done_bytes.clone();
             let emit_ref = last_emit_ms.clone();
@@ -5130,8 +5144,15 @@ async fn download_and_install_update(
             chunk_set.spawn(async move {
                 let _permit = permit;
                 let mut last_err = String::from("分片下载失败");
-                for attempt in 0..4usize {
-                    let mirror_idx = (idx + attempt) % mirrors.len();
+                for attempt in 0..6usize {
+                    let mirror_idx = (0..mirrors.len())
+                        .min_by_key(|&mi| {
+                            (
+                                fails_ref[mi].load(std::sync::atomic::Ordering::Relaxed),
+                                mi,
+                            )
+                        })
+                        .unwrap_or((idx + attempt) % mirrors.len());
                     let (m_url, _) = &mirrors[mirror_idx];
                     let res = client
                         .get(m_url)
@@ -5143,10 +5164,12 @@ async fn download_and_install_update(
                     let resp = match res {
                         Ok(r) if r.status().as_u16() == 206 => r,
                         Ok(r) => {
+                            fails_ref[mirror_idx].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             last_err = format!("HTTP {}", r.status().as_u16());
                             continue;
                         }
                         Err(e) => {
+                            fails_ref[mirror_idx].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             last_err = e.to_string();
                             continue;
                         }
@@ -5155,6 +5178,7 @@ async fn download_and_install_update(
                     let mut buf = Vec::with_capacity(expected_len);
                     let mut chunk_failed = false;
                     let mut local_added: u64 = 0;
+                    let chunk_start = std::time::Instant::now();
                     while let Some(part) = stream.next().await {
                         match part {
                             Ok(bytes) => {
@@ -5162,6 +5186,15 @@ async fn download_and_install_update(
                                 let n = bytes.len() as u64;
                                 local_added += n;
                                 let total_done = done_ref.fetch_add(n, std::sync::atomic::Ordering::Relaxed) + n;
+                                let chunk_elapsed = chunk_start.elapsed().as_secs_f64();
+                                if chunk_elapsed >= 4.5
+                                    && local_added < expected_len as u64
+                                    && (local_added as f64 / chunk_elapsed) < 150_000.0
+                                {
+                                    last_err = "分片速度过慢，触发熔断切换节点".to_string();
+                                    chunk_failed = true;
+                                    break;
+                                }
                                 let now_ms = start_instant.elapsed().as_millis() as u64;
                                 let prev_ms = emit_ref.load(std::sync::atomic::Ordering::Relaxed);
                                 if now_ms >= prev_ms + 300
@@ -5183,7 +5216,7 @@ async fn download_and_install_update(
                                         "app-update-progress",
                                         serde_json::json!({
                                             "percent": pct,
-                                            "message": format!("8路高速下载中 {mb_done:.1} / {mb_total:.1} MB · {speed:.1} MB/s ({label_top})")
+                                            "message": format!("10路高速下载中 {mb_done:.1} / {mb_total:.1} MB · {speed:.1} MB/s ({label_top})")
                                         }),
                                     );
                                 }
@@ -5215,6 +5248,7 @@ async fn download_and_install_update(
                         return Ok::<(), String>(());
                     }
                     // 本次尝试失败，回退已累加的字节计数再换镜像重试
+                    fails_ref[mirror_idx].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     done_ref.fetch_sub(local_added, std::sync::atomic::Ordering::Relaxed);
                 }
                 Err(format!("分片 #{idx} 下载失败：{last_err}"))
