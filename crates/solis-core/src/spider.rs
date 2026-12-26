@@ -1273,7 +1273,11 @@ mod tests {
         std::fs::create_dir_all(rt_dir.join("unidbg")).unwrap();
         std::fs::write(rt_dir.join("unidbg/unidbg-android-0.9.9.jar"), b"stub").unwrap();
         std::fs::write(rt_dir.join("unidbg/unidbg-dynarmic-0.9.9.jar"), b"stub").unwrap();
-
+        std::fs::create_dir_all(rt_dir.join("ytdlp")).unwrap();
+        std::fs::write(rt_dir.join("ytdlp/yt-dlp.exe"), b"stub").unwrap();
+        std::fs::create_dir_all(rt_dir.join("shaders")).unwrap();
+        std::fs::write(rt_dir.join("shaders/FSRCNNX_x2_8-0-4-1.glsl"), b"stub").unwrap();
+        
         let manager = SpiderRuntimeManager::new(base_dir.clone(), Client::new());
         let list = manager.inspect_components();
         assert_eq!(list.len(), 6);
