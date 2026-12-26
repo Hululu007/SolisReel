@@ -9381,6 +9381,9 @@ private fun solisUpdateMirrorPrefixes(): List<String> {
         s + listOf("hk", "gh-proxy", "com").joinToString(".") + "/",
         s + listOf("ghfast", "top").joinToString(".") + "/",
         s + listOf("ghproxy", "net").joinToString(".") + "/",
+        s + listOf("ghproxy", "homeboyc", "cn").joinToString(".") + "/",
+        s + listOf("github", "akams", "cn").joinToString(".") + "/",
+        s + listOf("gh", "llkk", "cc").joinToString(".") + "/",
         ""
     )
 }
@@ -9400,7 +9403,8 @@ private data class ProbedUpdateMirror(
     val label: String,
     val supportsRange: Boolean,
     val totalSize: Long,
-    val elapsedMs: Long
+    val elapsedMs: Long,
+    val speedBps: Long
 )
 
 private fun downloadAndroidUpdateFast(
@@ -9420,50 +9424,57 @@ private fun downloadAndroidUpdateFast(
     }
 
     onProgress(2, "正在并发测速选择最快更新节点...")
-    val probePool = java.util.concurrent.Executors.newFixedThreadPool(candidates.size.coerceAtMost(6))
+    val okClient = okhttp3.OkHttpClient.Builder()
+        .connectionPool(okhttp3.ConnectionPool(12, 60, java.util.concurrent.TimeUnit.SECONDS))
+        .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+    try {
+    val probePool = java.util.concurrent.Executors.newFixedThreadPool(candidates.size.coerceAtMost(9))
     val probedList = java.util.Collections.synchronizedList(mutableListOf<ProbedUpdateMirror>())
     try {
         val futures = candidates.map { (candUrl, label) ->
             probePool.submit {
                 runCatching {
                     val t0 = System.currentTimeMillis()
-                    val conn = (java.net.URL(candUrl).openConnection() as java.net.HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 6_000
-                        readTimeout = 7_000
-                        instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "SolisReel-Android-Updater")
-                        setRequestProperty("Range", "bytes=0-65535")
-                    }
-                    try {
-                        val code = conn.responseCode
+                    val req = okhttp3.Request.Builder()
+                        .url(candUrl)
+                        .header("User-Agent", "SolisReel-Android-Updater")
+                        .header("Range", "bytes=0-524287")
+                        .build()
+                    okClient.newCall(req).execute().use { resp ->
+                        val code = resp.code
                         if (code == 206 || code == 200) {
-                            val cr = conn.getHeaderField("Content-Range")
+                            val cr = resp.header("Content-Range")
                             val total = cr?.substringAfterLast('/')?.trim()?.takeIf { it != "*" }?.toLongOrNull()
-                                ?: if (code == 200) conn.contentLengthLong else -1L
-                            val buf = ByteArray(16384)
+                                ?: if (code == 200) (resp.body?.contentLength() ?: -1L) else -1L
+                            val buf = ByteArray(32 * 1024)
                             var got = 0
-                            conn.inputStream.use { inp ->
-                                while (true) {
-                                    val n = inp.read(buf)
-                                    if (n <= 0) break
-                                    got += n
+                            val inp = resp.body?.byteStream()
+                            if (inp != null) {
+                                inp.use { stream ->
+                                    while (true) {
+                                        val n = stream.read(buf)
+                                        if (n <= 0) break
+                                        got += n
+                                    }
                                 }
                             }
                             if (got >= 1024) {
                                 val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-                                probedList.add(ProbedUpdateMirror(candUrl, label, code == 206 && total > 0L, total, elapsed))
+                                val speedBps = (got.toLong() * 1000L) / elapsed
+                                probedList.add(ProbedUpdateMirror(candUrl, label, code == 206 && total > 0L, total, elapsed, speedBps))
                             }
                         }
-                    } finally {
-                        conn.disconnect()
                     }
                 }
             }
         }
-        val deadline = System.currentTimeMillis() + 6_500L
+        val deadline = System.currentTimeMillis() + 7_500L
         while (System.currentTimeMillis() < deadline) {
-            val fastCnt = synchronized(probedList) { probedList.count { it.supportsRange && it.elapsedMs < 1500L } }
+            val fastCnt = synchronized(probedList) { probedList.count { it.supportsRange && it.speedBps >= 500_000L } }
             if (fastCnt >= 3 || futures.all { it.isDone }) break
             Thread.sleep(100L)
         }
@@ -9472,15 +9483,20 @@ private fun downloadAndroidUpdateFast(
         probePool.shutdownNow()
     }
 
-    val sorted = synchronized(probedList) { probedList.sortedBy { it.elapsedMs } }
-    val rangeMirrors = sorted.filter { it.supportsRange && it.totalSize > 2L * 1024L * 1024L }
+    val sorted = synchronized(probedList) { probedList.sortedByDescending { it.speedBps } }
+    val allRangeMirrors = sorted.filter { it.supportsRange && it.totalSize > 2L * 1024L * 1024L }
+    val bestSpeed = allRangeMirrors.firstOrNull()?.speedBps ?: 0L
+    val rangeMirrors = if (allRangeMirrors.isEmpty()) emptyList() else {
+        val threshold = bestSpeed * 35L / 100L
+        allRangeMirrors.filterIndexed { idx, m -> idx == 0 || m.speedBps >= threshold }.take(3)
+    }
     val totalSize = rangeMirrors.firstOrNull()?.totalSize ?: 0L
 
     if (rangeMirrors.isNotEmpty() && totalSize > 2L * 1024L * 1024L) {
         val primaryLabel = rangeMirrors.first().label
-        val concurrency = 4
+        val concurrency = 8
         onProgress(4, "已优选 $primaryLabel，正在 ${concurrency} 路并发下载...")
-        val chunkSize = 1L * 1024L * 1024L
+        val chunkSize = 2L * 1024L * 1024L
         val numChunks = ((totalSize + chunkSize - 1L) / chunkSize).toInt()
         val rafLock = Any()
         val raf = java.io.RandomAccessFile(outFile, "rw")
@@ -9505,25 +9521,26 @@ private fun downloadAndroidUpdateFast(
                         var added = 0L
                         val chunkStartMs = System.currentTimeMillis()
                         val ok = runCatching {
-                            val conn = (java.net.URL(m.url).openConnection() as java.net.HttpURLConnection).apply {
-                                requestMethod = "GET"
-                                connectTimeout = 7_000
-                                readTimeout = 10_000
-                                instanceFollowRedirects = true
-                                setRequestProperty("User-Agent", "SolisReel-Android-Updater")
-                                setRequestProperty("Range", "bytes=$start-$end")
-                            }
-                            try {
-                                if (conn.responseCode != 206) return@runCatching false
+                            val req = okhttp3.Request.Builder()
+                                .url(m.url)
+                                .header("User-Agent", "SolisReel-Android-Updater")
+                                .header("Range", "bytes=$start-$end")
+                                .build()
+                            okClient.newCall(req).execute().use { resp ->
+                                if (resp.code != 206) return@runCatching false
+                                val bodyStream = resp.body?.byteStream() ?: return@runCatching false
                                 val bos = java.io.ByteArrayOutputStream(expected)
                                 val buf = ByteArray(32 * 1024)
-                                conn.inputStream.use { inp ->
+                                bodyStream.use { inp ->
                                     while (true) {
                                         val n = inp.read(buf)
                                         if (n <= 0) break
                                         bos.write(buf, 0, n)
                                         added += n
                                         val now = System.currentTimeMillis()
+                                        if (now - chunkStartMs >= 4_500L && added < expected && (added * 1000L / (now - chunkStartMs).coerceAtLeast(1L)) < 150_000L) {
+                                            return@runCatching false
+                                        }
                                         if (now - chunkStartMs > 22_000L && added < expected) {
                                             return@runCatching false
                                         }
@@ -9546,8 +9563,6 @@ private fun downloadAndroidUpdateFast(
                                     raf.write(bytes)
                                 }
                                 true
-                            } finally {
-                                conn.disconnect()
                             }
                         }.getOrDefault(false)
                         if (ok) return@submit true
@@ -9623,6 +9638,10 @@ private fun downloadAndroidUpdateFast(
         }
     }
     throw (lastErr ?: RuntimeException("所有更新节点下载失败"))
+    } finally {
+        runCatching { okClient.dispatcher.executorService.shutdown() }
+        runCatching { okClient.connectionPool.evictAll() }
+    }
 }
 
 @Composable
