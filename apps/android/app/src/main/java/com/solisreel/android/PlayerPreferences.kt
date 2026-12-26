@@ -471,6 +471,41 @@ out.add(ExternalDownloaderApp(id.ifEmpty { "dl_$i" }, name.ifEmpty { pkg }, pkg,
         prefs(ctx).edit().putInt(KEY_SEEK_STEP_SEC, sec.coerceIn(5, 120)).apply()
     }
 
+    private const val KEY_AUDIO_PASSTHROUGH = "audio_passthrough_enabled"
+    private const val KEY_WEBDAV_SYNC_URL = "webdav_sync_url"
+    private const val KEY_WEBDAV_SYNC_USER = "webdav_sync_user"
+    private const val KEY_WEBDAV_SYNC_PASS = "webdav_sync_pass"
+    private const val KEY_WEBDAV_SYNC_PATH = "webdav_sync_path"
+
+    fun getAudioPassthrough(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_AUDIO_PASSTHROUGH, false)
+
+    fun setAudioPassthrough(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_AUDIO_PASSTHROUGH, enabled).apply()
+    }
+
+    fun getWebdavSyncUrl(ctx: Context): String =
+        prefs(ctx).getString(KEY_WEBDAV_SYNC_URL, "")?.trim().orEmpty()
+
+    fun getWebdavSyncUser(ctx: Context): String =
+        prefs(ctx).getString(KEY_WEBDAV_SYNC_USER, "")?.trim().orEmpty()
+
+    fun getWebdavSyncPass(ctx: Context): String =
+        prefs(ctx).getString(KEY_WEBDAV_SYNC_PASS, "").orEmpty()
+
+    fun getWebdavSyncPath(ctx: Context): String =
+        prefs(ctx).getString(KEY_WEBDAV_SYNC_PATH, "/SolisReel/backup.json")?.trim().takeUnless { it.isNullOrBlank() } ?: "/SolisReel/backup.json"
+
+    fun setWebdavSyncConfig(ctx: Context, url: String, user: String, pass: String, path: String) {
+        val safePath = path.trim().ifBlank { "/SolisReel/backup.json" }
+        prefs(ctx).edit()
+            .putString(KEY_WEBDAV_SYNC_URL, url.trim())
+            .putString(KEY_WEBDAV_SYNC_USER, user.trim())
+            .putString(KEY_WEBDAV_SYNC_PASS, pass)
+            .putString(KEY_WEBDAV_SYNC_PATH, safePath)
+            .apply()
+    }
+
     fun isAutoPipEnabled(ctx: Context): Boolean =
         prefs(ctx).getBoolean(KEY_AUTO_PIP, false)
 

@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -489,7 +490,7 @@ fun SolisPillChip(
     val scale by animateFloatAsState(
         targetValue = when {
             pressed -> 0.95f
-            focused -> 1.07f
+            focused -> if (isTv) 1.04f else 1.07f
             else -> 1f
         },
         animationSpec = spring(
@@ -498,7 +499,7 @@ fun SolisPillChip(
         ),
         label = "solis_pill_scale"
     )
-    val baseModifier = modifier
+    val baseModifier = modifier.widthIn(max = if (isTv) 260.dp else 220.dp)
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -597,9 +598,10 @@ fun SolisUniformChipGrid(
     val safeCols = columns.coerceAtLeast(1)
     val context = LocalContext.current
     val isTv = remember(context) { com.solisreel.android.tv.TvMode.isTv(context) }
+    val effectiveChipHeight = if (isTv) chipHeight.coerceAtLeast(48.dp) else chipHeight
     val rows = items.chunked(safeCols)
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().padding(horizontal = if (isTv) 4.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(verticalSpacing)
     ) {
         rows.forEach { rowItems ->
@@ -616,7 +618,7 @@ fun SolisUniformChipGrid(
                     val scale by animateFloatAsState(
                         targetValue = when {
                             pressed -> 0.96f
-                            focused -> 1.06f
+                            focused -> if (isTv) 1.03f else 1.06f
                             else -> 1f
                         },
                         animationSpec = spring(
@@ -648,7 +650,7 @@ fun SolisUniformChipGrid(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(chipHeight)
+                            .height(effectiveChipHeight)
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
@@ -688,7 +690,7 @@ fun SolisUniformChipGrid(
                         Text(
                             text = item.label,
                             color = textColor,
-                            fontSize = 13.sp,
+                            fontSize = if (isTv) 15.sp else 13.sp,
                             fontWeight = if (item.selected || focused) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
@@ -759,7 +761,7 @@ fun SolisTvActionButton(
 
     Row(
         modifier = modifier
-            .height(height)
+            .height(if (isTv) height.coerceAtLeast(44.dp) else height)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -790,7 +792,7 @@ fun SolisTvActionButton(
         Text(
             text = text,
             color = contentColor,
-            fontSize = 13.sp,
+            fontSize = if (isTv) 14.sp else 13.sp,
             fontWeight = if (focused || isPrimary) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

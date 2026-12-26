@@ -286,6 +286,9 @@ class SolisMpvView @JvmOverloads constructor(
             setSpeed(pendingSpeed)
             setVolumePercent(pendingVolumePercent)
             setResizeMode(pendingResizeMode)
+            if (PlayerPrefs.getAudioPassthrough(context)) {
+                runCatching { mpv.setPropertyString("audio-spdif", "ac3,eac3,dts,dts-hd,truehd") }
+            }
         }.onFailure {
             Log.e("SolisMpvView", "Failed to initialize libmpv", it)
             mainHandler.post { listener?.onError("MPV 内核初始化失败：${it.localizedMessage ?: "未知错误"}") }
@@ -689,6 +692,25 @@ class SolisMpvView @JvmOverloads constructor(
         if (w > 0 && h > 0) {
             mainHandler.post { listener?.onVideoSizeChanged(w, h) }
         }
+    }
+
+    fun setAudioPassthrough(enabled: Boolean) {
+        if (!initialized || destroyed) return
+        runCatching {
+            mpv.setPropertyString("audio-spdif", if (enabled) "ac3,eac3,dts,dts-hd,truehd" else "")
+        }
+    }
+
+    fun setAudioDelay(secs: Double) {
+        if (!initialized || destroyed) return
+        val clamped = secs.coerceIn(-10.0, 10.0)
+        runCatching { mpv.setPropertyDouble("audio-delay", clamped) }
+    }
+
+    fun setSubDelay(secs: Double) {
+        if (!initialized || destroyed) return
+        val clamped = secs.coerceIn(-10.0, 10.0)
+        runCatching { mpv.setPropertyDouble("sub-delay", clamped) }
     }
 
     fun destroySafe() {

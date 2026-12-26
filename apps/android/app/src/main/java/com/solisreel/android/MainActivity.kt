@@ -534,7 +534,7 @@ class MainActivity : AppCompatActivity() {
             var initError by remember { mutableStateOf<String?>(null) }
 val mobilePrefs = remember { getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE) }
 var themeName by remember { mutableStateOf(mobilePrefs.getString("theme_name", "dark") ?: "dark") }
-var fontScale by remember { mutableFloatStateOf(mobilePrefs.getFloat("font_scale", 1.0f).coerceIn(0.85f, 1.4f)) }
+var fontScale by remember { mutableFloatStateOf(mobilePrefs.getFloat("font_scale", 1.0f).coerceIn(0.85f, 1.8f)) }
 val defaultCols = if (TvMode.isCarFlavor) 5 else 3
             var posterColumns by remember { mutableIntStateOf(mobilePrefs.getInt("poster_columns", defaultCols).coerceIn(2, 6)) }
             var showSafeRecovery by remember { mutableStateOf(solisSafeBootMode) }; LaunchedEffect(showSafeRecovery) { if (showSafeRecovery || initialized) return@LaunchedEffect
@@ -580,7 +580,7 @@ val defaultCols = if (TvMode.isCarFlavor) 5 else 3
                     }.getOrNull()
                     if (settingsObj != null) {
                         if (!mobilePrefs.contains("theme_name")) themeName = settingsObj.optString("theme", "dark").ifBlank { "dark" }
-                        if (!mobilePrefs.contains("font_scale")) fontScale = settingsObj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.4f)
+                        if (!mobilePrefs.contains("font_scale")) fontScale = settingsObj.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.8f)
                         if (!mobilePrefs.contains("poster_columns") && !TvMode.isCarFlavor && !TvMode.isTvFlavor) posterColumns = settingsObj.optInt("posterColumns", defaultCols).coerceIn(2, 6)
                     }
                     initialized = true
@@ -626,7 +626,7 @@ val defaultCols = if (TvMode.isCarFlavor) 5 else 3
                                 fontScale = fontScale,
                                 posterColumns = posterColumns,
 onThemeChange = { themeName = it; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putString("theme_name", it).apply() },
-onFontScaleChange = { val v = it.coerceIn(0.85f, 1.4f); fontScale = v; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putFloat("font_scale", v).apply() },
+onFontScaleChange = { val v = it.coerceIn(0.85f, 1.8f); fontScale = v; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putFloat("font_scale", v).apply() },
 onPosterColumnsChange = { val v = it.coerceIn(2, 6); posterColumns = v; getSharedPreferences("solis_mobile_prefs", Context.MODE_PRIVATE).edit().putInt("poster_columns", v).apply() }
                             )
                         }
@@ -654,14 +654,33 @@ fun SolisTheme(
     val currentDensity = LocalDensity.current
     val themeContext = LocalContext.current
     val isTvTheme = remember(themeContext) { TvMode.isTv(themeContext) }
+    val tvFontBoost = if (isTvTheme) 1.5f else 1.0f
+    val tvTypography = remember(isTvTheme) {
+        val base = androidx.compose.material3.Typography()
+        if (isTvTheme) {
+            base.copy(
+                labelSmall = base.labelSmall.copy(fontSize = 13.sp),
+                labelMedium = base.labelMedium.copy(fontSize = 14.sp),
+                labelLarge = base.labelLarge.copy(fontSize = 15.sp),
+                bodySmall = base.bodySmall.copy(fontSize = 14.sp),
+                bodyMedium = base.bodyMedium.copy(fontSize = 15.5.sp),
+                bodyLarge = base.bodyLarge.copy(fontSize = 17.sp),
+                titleSmall = base.titleSmall.copy(fontSize = 15.sp),
+                titleMedium = base.titleMedium.copy(fontSize = 17.sp)
+            )
+        } else {
+            base
+        }
+    }
     CompositionLocalProvider(
         LocalDensity provides Density(
             density = currentDensity.density,
-            fontScale = fontScale.coerceIn(0.85f, 1.4f)
+            fontScale = (fontScale.coerceIn(0.85f, 1.8f) * tvFontBoost).coerceIn(0.85f, 2.4f)
         )
     ) {
         MaterialTheme(
-            colorScheme = activeTheme.scheme
+            colorScheme = activeTheme.scheme,
+            typography = tvTypography
         ) {
             if (isTvTheme) {
                 @Suppress("DEPRECATION")
@@ -2334,7 +2353,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 // 3. 类型筛选胶囊条（紧凑单行）
-                                LazyRow(
+                                LazyRow(contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -2482,7 +2501,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                     } else if (isCurGroup) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(38.dp)
+                                                        .heightIn(min = if (com.solisreel.android.tv.TvMode.isTv(context)) 44.dp else 38.dp)
                                                         .zIndex(if (isDragging) 10f else 0f)
                                                         .graphicsLayer {
                                                             if (isDragging) {
@@ -2641,7 +2660,7 @@ Icon(Icons.Filled.Search, contentDescription = "搜索", modifier = Modifier.siz
                                                 border = if (isSelected) null else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(42.dp).tvFocusHighlight()
+                                                    .heightIn(min = if (com.solisreel.android.tv.TvMode.isTv(context)) 48.dp else 42.dp).tvFocusHighlight()
                                             ) {
                                                 Row(
                                                     modifier = Modifier
@@ -2991,10 +3010,10 @@ if (selectedTypeId == c.typeId && selectedSourceKey == sid) loading = false
                                             if (hItem.remarks.isNotBlank()) {
                                                 Surface(
                                                     shape = RoundedCornerShape(50),
-                                                    color = Color.White.copy(alpha = 0.16f)
+                                                    modifier = Modifier.weight(1f, fill = false), color = Color.White.copy(alpha = 0.16f)
                                                 ) {
                                                     Text(
-                                                        text = hItem.remarks,
+                                                        text = hItem.remarks, overflow = TextOverflow.Ellipsis,
                                                         color = Color.White.copy(alpha = 0.92f),
                                                         fontSize = 11.sp,
                                                         maxLines = 1,
@@ -3658,7 +3677,7 @@ fun LiveScreen(
                             expanded = showLiveSourceMenu,
                             onDismissRequest = { showLiveSourceMenu = false },
                             modifier = Modifier
-                                .heightIn(max = 360.dp)
+                                .widthIn(max = 360.dp).heightIn(max = 360.dp)
                                 .background(MaterialTheme.colorScheme.surface)
                         ) {
                             sourceItems.forEach { (src, displayName) ->
@@ -3814,7 +3833,7 @@ fun LiveScreen(
                             expanded = showLiveGroupMenu,
                             onDismissRequest = { showLiveGroupMenu = false },
                             modifier = Modifier
-                                .heightIn(max = 360.dp)
+                                .widthIn(max = 360.dp).heightIn(max = 360.dp)
                                 .background(MaterialTheme.colorScheme.surface)
                         ) {
                             groupItems.forEach { (grpKey, grpLabel) ->
@@ -4318,6 +4337,14 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
     var driveType by remember { mutableStateOf("quark") }
     var driveCookie by remember { mutableStateOf("") }
     var backupJson by remember { mutableStateOf("") }
+    var audioPassthroughEnabled by remember { mutableStateOf(PlayerPrefs.getAudioPassthrough(context)) }
+    var showWebdavSyncDialog by remember { mutableStateOf(false) }
+    var webdavSyncUrl by remember { mutableStateOf(PlayerPrefs.getWebdavSyncUrl(context)) }
+    var webdavSyncUser by remember { mutableStateOf(PlayerPrefs.getWebdavSyncUser(context)) }
+    var webdavSyncPass by remember { mutableStateOf(PlayerPrefs.getWebdavSyncPass(context)) }
+    var webdavSyncPath by remember { mutableStateOf(PlayerPrefs.getWebdavSyncPath(context)) }
+    var webdavSyncBusy by remember { mutableStateOf(false) }
+    var webdavSyncStatus by remember { mutableStateOf<String?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }; val backupFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) { runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: "" }.onSuccess { text -> if (text.isNotBlank()) { backupJson = text; Toast.makeText(context, "已读取备份文件", Toast.LENGTH_SHORT).show() } }.onFailure { Toast.makeText(context, "读取备份文件失败: ${it.message}", Toast.LENGTH_SHORT).show() } } }
     var settingsTab by remember { mutableIntStateOf(0) }
     var driveCookiesMap by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -4436,7 +4463,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
         Text("全局字体缩放：${"%.2f".format(fontScale)}x", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SolisUniformChipGrid(
             columns = 4,
-            items = listOf(0.85f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f, 1.40f).map { scale ->
+            items = listOf(0.85f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f, 1.40f, 1.50f, 1.65f, 1.80f).map { scale ->
                 SolisUniformChipItem(
                     label = "${"%.2f".format(scale)}x",
                     selected = kotlin.math.abs(fontScale - scale) < 0.01f,
@@ -4935,7 +4962,7 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                                     fontWeight = if (rowHasFocus) FontWeight.Bold else FontWeight.Medium
                                 )
                             }
-                            Row(
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -5091,6 +5118,32 @@ Toast.makeText(context, "本地导入失败: ${it.message}", Toast.LENGTH_SHORT)
                         }
             3 -> {
                 Text("日志与备份", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("音频源码直通（Atmos / TrueHD / DTS-HD）", style = MaterialTheme.typography.bodyMedium)
+                Text("开启后 MPV 将通过 audio-spdif 透传多声道音轨", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(
+                checked = audioPassthroughEnabled,
+                onCheckedChange = {
+                    audioPassthroughEnabled = it
+                    PlayerPrefs.setAudioPassthrough(context, it)
+                }
+            )
+        }
+        OutlinedButton(
+            onClick = {
+                webdavSyncStatus = null
+                showWebdavSyncDialog = true
+            },
+            modifier = Modifier.fillMaxWidth().tvFocusHighlight()
+        ) {
+            Text("WebDAV 四端云同步")
+        }
         OutlinedButton(
             onClick = {
                 scope.launch {
@@ -5627,6 +5680,103 @@ showDriveWebDialog = false
                 TextButton(onClick = { showManualDriveDialog = false }, modifier = Modifier.tvFocusHighlight()) {
                     Text("取消")
                 }
+            }
+        )
+    }
+    if (showWebdavSyncDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!webdavSyncBusy) showWebdavSyncDialog = false },
+            title = { Text("WebDAV 四端云同步") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = webdavSyncUrl,
+                        onValueChange = { webdavSyncUrl = it },
+                        label = { Text("WebDAV 地址") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = webdavSyncUser,
+                        onValueChange = { webdavSyncUser = it },
+                        label = { Text("账号") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = webdavSyncPass,
+                        onValueChange = { webdavSyncPass = it },
+                        label = { Text("密码") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = webdavSyncPath,
+                        onValueChange = { webdavSyncPath = it },
+                        label = { Text("远端路径") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!webdavSyncStatus.isNullOrBlank()) {
+                        Text(webdavSyncStatus!!, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !webdavSyncBusy,
+                            onClick = {
+                                PlayerPrefs.setWebdavSyncConfig(context, webdavSyncUrl.trim(), webdavSyncUser.trim(), webdavSyncPass, webdavSyncPath.trim())
+                                webdavSyncBusy = true
+                                webdavSyncStatus = "正在推送..."
+                                scope.launch(Dispatchers.IO) {
+                                    val res = runCatching {
+                                        val payload = JSONObject().apply {
+                                            put("url", webdavSyncUrl.trim())
+                                            put("user", webdavSyncUser.trim())
+                                            put("pass", webdavSyncPass)
+                                            put("path", webdavSyncPath.trim())
+                                        }
+                                        SolisNative.call("webdav_sync_push", payload)?.toString() ?: "推送完成"
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        webdavSyncBusy = false
+                                        val msg = res.getOrElse { "推送失败: " + (it.message ?: "未知错误") }
+                                        webdavSyncStatus = msg
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        ) { Text("推送到云端") }
+                        OutlinedButton(
+                            enabled = !webdavSyncBusy,
+                            onClick = {
+                                PlayerPrefs.setWebdavSyncConfig(context, webdavSyncUrl.trim(), webdavSyncUser.trim(), webdavSyncPass, webdavSyncPath.trim())
+                                webdavSyncBusy = true
+                                webdavSyncStatus = "正在恢复..."
+                                scope.launch(Dispatchers.IO) {
+                                    val res = runCatching {
+                                        val payload = JSONObject().apply {
+                                            put("url", webdavSyncUrl.trim())
+                                            put("user", webdavSyncUser.trim())
+                                            put("pass", webdavSyncPass)
+                                            put("path", webdavSyncPath.trim())
+                                        }
+                                        SolisNative.call("webdav_sync_pull", payload)?.toString() ?: "恢复完成"
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        webdavSyncBusy = false
+                                        val msg = res.getOrElse { "恢复失败: " + (it.message ?: "未知错误") }
+                                        webdavSyncStatus = msg
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        ) { Text("从云端恢复") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !webdavSyncBusy, onClick = { showWebdavSyncDialog = false }) { Text("关闭") }
             }
         )
     }
@@ -7687,7 +7837,7 @@ if (showDownloaderPickerDialog) {
                                 }
                                 "skip_intro" -> {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -7705,9 +7855,9 @@ if (showDownloaderPickerDialog) {
                                         }
                                     }
                                 }
-                                "aspect" -> { Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("画面比例：", color = Color.White, style = MaterialTheme.typography.bodySmall); listOf(0 to "适应", 1 to "铺满", 2 to "拉伸").forEach { (idx, label) -> FilterChip(selected = resizeModeIndex == idx, onClick = { resizeModeIndex = idx; PlayerPrefs.setResizeMode(context, idx) }, label = { Text(label) }) } } }; "audio" -> { if (useMpv) { LazyRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { Text("音轨：", color = Color.White, style = MaterialTheme.typography.bodySmall) }; item { FilterChip(selected = selectedAudioTrackKey == "__default__", onClick = { selectedAudioTrackKey = "__default__"; mpvViewRef?.selectAudioTrack(null); Toast.makeText(context, "已切回默认音轨", Toast.LENGTH_SHORT).show() }, label = { Text("默认音轨") }) }; items(mpvAudioTracks) { tr -> val key = "mpv_audio_${tr.id}"; FilterChip(selected = selectedAudioTrackKey == key, onClick = { selectedAudioTrackKey = key; mpvViewRef?.selectAudioTrack(tr.id); Toast.makeText(context, "已切换音轨：${tr.displayLabel}", Toast.LENGTH_SHORT).show() }, label = { Text(tr.displayLabel) }) } } } else { val audioTracks = remember(activeBottomPanel, exoPlayer.currentTracks) { val list = mutableListOf<Triple<String, String, androidx.media3.common.TrackGroup?>>(); list.add(Triple("__default__", "默认音轨", null)); var idx = 1; for (group in exoPlayer.currentTracks.groups) { if (group.type == C.TRACK_TYPE_AUDIO && group.length > 0) { val fmt = group.getTrackFormat(0); val label = listOfNotNull(fmt.label, fmt.language).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "音轨 #$idx" }; list.add(Triple("audio_${idx}_${fmt.id.orEmpty()}", label, group.mediaTrackGroup)); idx++ } }; list }; LazyRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { Text("音轨：", color = Color.White, style = MaterialTheme.typography.bodySmall) }; items(audioTracks) { (key, label, tg) -> FilterChip(selected = selectedAudioTrackKey == key, onClick = { selectedAudioTrackKey = key; if (tg == null) { exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build(); Toast.makeText(context, "已切回默认音轨", Toast.LENGTH_SHORT).show() } else { exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().setOverrideForType(androidx.media3.common.TrackSelectionOverride(tg, 0)).build(); Toast.makeText(context, "已切换音轨：$label", Toast.LENGTH_SHORT).show() } }, label = { Text(label) }) } } } }; "skip_outro" -> {
+                                "aspect" -> { Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("画面比例：", color = Color.White, style = MaterialTheme.typography.bodySmall); listOf(0 to "适应", 1 to "铺满", 2 to "拉伸").forEach { (idx, label) -> FilterChip(selected = resizeModeIndex == idx, onClick = { resizeModeIndex = idx; PlayerPrefs.setResizeMode(context, idx) }, label = { Text(label) }) } } }; "audio" -> { if (useMpv) { LazyRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { Text("音轨：", color = Color.White, style = MaterialTheme.typography.bodySmall) }; item { FilterChip(selected = selectedAudioTrackKey == "__default__", onClick = { selectedAudioTrackKey = "__default__"; mpvViewRef?.selectAudioTrack(null); Toast.makeText(context, "已切回默认音轨", Toast.LENGTH_SHORT).show() }, label = { Text("默认音轨") }) }; items(mpvAudioTracks) { tr -> val key = "mpv_audio_${tr.id}"; FilterChip(selected = selectedAudioTrackKey == key, onClick = { selectedAudioTrackKey = key; mpvViewRef?.selectAudioTrack(tr.id); Toast.makeText(context, "已切换音轨：${tr.displayLabel}", Toast.LENGTH_SHORT).show() }, label = { Text(tr.displayLabel) }) } } } else { val audioTracks = remember(activeBottomPanel, exoPlayer.currentTracks) { val list = mutableListOf<Triple<String, String, androidx.media3.common.TrackGroup?>>(); list.add(Triple("__default__", "默认音轨", null)); var idx = 1; for (group in exoPlayer.currentTracks.groups) { if (group.type == C.TRACK_TYPE_AUDIO && group.length > 0) { val fmt = group.getTrackFormat(0); val label = listOfNotNull(fmt.label, fmt.language).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "音轨 #$idx" }; list.add(Triple("audio_${idx}_${fmt.id.orEmpty()}", label, group.mediaTrackGroup)); idx++ } }; list }; LazyRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { item { Text("音轨：", color = Color.White, style = MaterialTheme.typography.bodySmall) }; items(audioTracks) { (key, label, tg) -> FilterChip(selected = selectedAudioTrackKey == key, onClick = { selectedAudioTrackKey = key; if (tg == null) { exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build(); Toast.makeText(context, "已切回默认音轨", Toast.LENGTH_SHORT).show() } else { exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon().setOverrideForType(androidx.media3.common.TrackSelectionOverride(tg, 0)).build(); Toast.makeText(context, "已切换音轨：$label", Toast.LENGTH_SHORT).show() } }, label = { Text(label) }) } } } }; "skip_outro" -> {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -8260,7 +8410,7 @@ if (showDownloaderPickerDialog) {
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .horizontalScroll(rememberScrollState()),
+                                .horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -8268,7 +8418,7 @@ if (showDownloaderPickerDialog) {
                                 val isSelected = route.name == selectedRoute.name
                                 var rFocused by remember { mutableStateOf(false) }
                                 val rScale by animateFloatAsState(
-                                    targetValue = if (rFocused) 1.07f else 1f,
+                                    targetValue = if (rFocused) 1.04f else 1f,
                                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
                                     label = "ep_route_bounce"
                                 )
@@ -8285,7 +8435,7 @@ if (showDownloaderPickerDialog) {
                                         else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                                     },
                                     modifier = Modifier
-                                        .scale(rScale)
+                                        .scale(rScale).widthIn(max = 220.dp)
                                         .clip(RoundedCornerShape(50))
                                         .onFocusChanged { rFocused = it.isFocused || it.hasFocus }
                                         .clickable { pickerRouteName = route.name }
@@ -9505,11 +9655,11 @@ private fun SolisUpdateDialog(
                 ) {
                     Text("发现新版本", fontWeight = FontWeight.Bold)
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f, fill = false), shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                     ) {
                         Text(
-                            text = "v${currentVersion.removePrefix("v")} → v${latestVersion.removePrefix("v")}",
+                            text = "v${currentVersion.removePrefix("v")} → v${latestVersion.removePrefix("v")}", maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -9770,7 +9920,8 @@ private fun MediaServerAddDialog(
     val kinds = listOf(
         "emby" to "Emby",
         "jellyfin" to "Jellyfin",
-        "webdav" to "WebDAV"
+        "webdav" to "WebDAV",
+        "plex" to "Plex"
     )
 
     AlertDialog(
@@ -9854,7 +10005,7 @@ private fun MediaServerAddDialog(
                     OutlinedTextField(
                         value = apiKey,
                         onValueChange = { apiKey = it },
-                        label = { Text("API Key（可选，填写后免账号密码）") },
+                        label = { Text("API Key（可选，填写后免账号密码；Plex 填 X-Plex-Token）") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

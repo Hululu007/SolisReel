@@ -1073,7 +1073,7 @@ private fun TvVodDetailFullScreen(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1093,7 +1093,7 @@ private fun TvVodDetailFullScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1201,12 +1201,12 @@ private fun TvDetailActionButton(
 private fun TvDetailChipButton(
     label: String,
     selected: Boolean,
-    modifier: Modifier = Modifier.height(38.dp),
+    modifier: Modifier = Modifier.heightIn(min = 42.dp),
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val bounceScale by animateFloatAsState(
-        targetValue = if (focused) 1.07f else 1f,
+        targetValue = if (focused) 1.04f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "tv_detail_bounce"
     )
@@ -1224,7 +1224,7 @@ private fun TvDetailChipButton(
         shape = RoundedCornerShape(9.dp),
         color = bg,
         border = border,
-        modifier = modifier
+        modifier = modifier.widthIn(max = 240.dp)
             .scale(bounceScale)
             .clip(RoundedCornerShape(9.dp))
             .onFocusChanged { focused = it.isFocused || it.hasFocus }

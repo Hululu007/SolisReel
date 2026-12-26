@@ -963,6 +963,26 @@ let cms_fut = cms::search_concurrent(&core.client, &sources, keyword, settings.s
             Ok(json!({ "imported": true }))
         }
 
+        "webdav_sync_push" => {
+            let url = req_str(&payload, "url")?;
+            let username = opt_str(&payload, "username").unwrap_or("");
+            let password = opt_str(&payload, "password").unwrap_or("");
+            let remote_path = opt_str(&payload, "remote_path").unwrap_or("/SolisReel/backup.json");
+            let raw = core.store.export_backup_json().await?;
+            let msg = solis_core::webdav_sync::push_backup(&core.client, url, username, password, remote_path, &raw).await?;
+            Ok(serde_json::json!({ "ok": true, "message": msg }))
+        }
+
+        "webdav_sync_pull" => {
+            let url = req_str(&payload, "url")?;
+            let username = opt_str(&payload, "username").unwrap_or("");
+            let password = opt_str(&payload, "password").unwrap_or("");
+            let remote_path = opt_str(&payload, "remote_path").unwrap_or("/SolisReel/backup.json");
+            let raw = solis_core::webdav_sync::pull_backup(&core.client, url, username, password, remote_path).await?;
+            let summary = core.store.import_backup_json(&raw).await?;
+            Ok(serde_json::json!({ "ok": true, "message": summary }))
+        }
+
         "export_logs" => {
             let text = core.logs.dump_text();
             Ok(json!({ "content": text }))
