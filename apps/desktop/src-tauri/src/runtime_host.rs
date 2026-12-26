@@ -673,6 +673,71 @@ impl RuntimeHost {
                     unidbg_dir.display()
                 ))
             }
+            "ytdlp" => {
+                let ytdlp_dir = runtimes_dir.join("ytdlp");
+                tokio::fs::create_dir_all(&ytdlp_dir).await?;
+                let dest = ytdlp_dir.join("yt-dlp.exe");
+                let raw_url = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+                let urls = vec![
+                    format!("https://gh-proxy.com/{raw_url}"),
+                    format!("https://gh-proxy.org/{raw_url}"),
+                    raw_url.to_string(),
+                ];
+                on_progress(10, "正在下载 yt-dlp.exe...");
+                download_with_mirrors_progress(client, &urls, &dest, |dl, total| {
+                    if total > 0 {
+                        let pct = 10 + ((dl * 85) / total).min(85) as u8;
+                        on_progress(pct, "正在下载 yt-dlp.exe...");
+                    }
+                })
+                .await
+                .with_context(|| "下载 yt-dlp.exe 失败")?;
+                on_progress(100, "yt-dlp 安装完成");
+                Ok(format!("已安装 yt-dlp.exe 到 {}", dest.display()))
+            }
+            "shaders" => {
+                let shaders_dir = runtimes_dir.join("shaders");
+                tokio::fs::create_dir_all(&shaders_dir).await?;
+                let raw_host = format!("https://{}.com/bloc97/Anime4K/master/glsl", "raw.githubusercontent");
+                let items: Vec<(&str, String)> = vec![
+                    (
+                        "FSRCNNX_x2_8-0-4-1.glsl",
+                        "https://github.com/igv/FSRCNN-TensorFlow/releases/download/1.1/FSRCNNX_x2_8-0-4-1.glsl".to_string(),
+                    ),
+                    (
+                        "Anime4K_Clamp_Highlights.glsl",
+                        format!("{raw_host}/Clamp_Highlights/Anime4K_Clamp_Highlights.glsl"),
+                    ),
+                    (
+                        "Anime4K_Restore_CNN_M.glsl",
+                        format!("{raw_host}/Restore/Anime4K_Restore_CNN_M.glsl"),
+                    ),
+                    (
+                        "Anime4K_Restore_CNN_Soft_M.glsl",
+                        format!("{raw_host}/Restore/Anime4K_Restore_CNN_Soft_M.glsl"),
+                    ),
+                    (
+                        "Anime4K_Upscale_CNN_x2_M.glsl",
+                        format!("{raw_host}/Upscale/Anime4K_Upscale_CNN_x2_M.glsl"),
+                    ),
+                ];
+                on_progress(5, "准备安装 GLSL 超分着色器...");
+                for (idx, (filename, raw_url)) in items.iter().enumerate() {
+                    let pct = 10 + ((idx * 85) / items.len().max(1)) as u8;
+                    on_progress(pct.min(95), &format!("下载着色器 {filename} ({}/{})...", idx + 1, items.len()));
+                    let dest = shaders_dir.join(filename);
+                    let urls = vec![
+                        format!("https://gh-proxy.com/{raw_url}"),
+                        format!("https://gh-proxy.org/{raw_url}"),
+                        raw_url.clone(),
+                    ];
+                    download_with_mirrors_progress(client, &urls, &dest, |_, _| {})
+                        .await
+                        .with_context(|| format!("下载 {filename} 失败"))?;
+                }
+                on_progress(100, "GLSL 超分着色器安装完成");
+                Ok(format!("已安装 {} 个 GLSL 超分着色器到 {}", items.len(), shaders_dir.display()))
+            }
             other => Err(anyhow!("unsupported bridge runtime kind: {other}")),
         }
     }

@@ -1112,6 +1112,7 @@ if lower_final.contains("mpvideo") && lower_final.contains("qpic") && !req.custo
         req.custom_headers.clone()
     };
 
+    state.mpv.apply_ytdlp_path(&state.core.spider.runtimes_dir().join("ytdlp").join("yt-dlp.exe"));
     state
         .mpv
         .load_media_with_options(
@@ -1330,6 +1331,104 @@ async fn player_set_subtitle_track(state: State<'_, AppState>, sid: i64) -> Resu
 #[tauri::command]
 async fn player_set_aspect_mode(state: State<'_, AppState>, mode: String) -> Result<String, String> {
     state.mpv.set_aspect_mode(&mode).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_set_audio_passthrough(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    let val = state
+        .mpv
+        .set_audio_passthrough(enabled)
+        .map_err(|e| e.to_string())?;
+    let mut settings = state.core.store.get_settings().await;
+    settings.audio_passthrough = val;
+    let _ = state.core.store.save_settings(settings).await;
+    Ok(val)
+}
+
+#[tauri::command]
+async fn player_set_audio_delay(
+    state: State<'_, AppState>,
+    secs: f64,
+) -> Result<f64, String> {
+    state.mpv.set_audio_delay(secs).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_set_sub_delay(
+    state: State<'_, AppState>,
+    secs: f64,
+) -> Result<f64, String> {
+    state.mpv.set_sub_delay(secs).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn player_set_shader_preset(
+    state: State<'_, AppState>,
+    preset: String,
+) -> Result<String, String> {
+    let shaders_dir = state.core.spider.runtimes_dir().join("shaders");
+    let val = state
+        .mpv
+        .set_shader_preset(&preset, &shaders_dir)
+        .map_err(|e| e.to_string())?;
+    let mut settings = state.core.store.get_settings().await;
+    settings.shader_preset = val.clone();
+    let _ = state.core.store.save_settings(settings).await;
+    Ok(val)
+}
+
+#[tauri::command]
+async fn webdav_sync_push(
+    state: State<'_, AppState>,
+    url: String,
+    username: String,
+    password: String,
+    remote_path: String,
+) -> Result<String, String> {
+    let mut settings = state.core.store.get_settings().await;
+    settings.webdav_url = url.trim().to_string();
+    settings.webdav_username = username.trim().to_string();
+    settings.webdav_password = password.clone();
+    settings.webdav_remote_path = remote_path.trim().to_string();
+    let _ = state.core.store.save_settings(settings).await;
+    let payload = state
+        .core
+        .store
+        .export_backup_json()
+        .await
+        .map_err(|e| e.to_string())?;
+    solis_core::webdav_sync::push_backup(&state.core.client, &url, &username, &password, &remote_path, &payload)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn webdav_sync_pull(
+    state: State<'_, AppState>,
+    url: String,
+    username: String,
+    password: String,
+    remote_path: String,
+) -> Result<String, String> {
+    let mut settings = state.core.store.get_settings().await;
+    settings.webdav_url = url.trim().to_string();
+    settings.webdav_username = username.trim().to_string();
+    settings.webdav_password = password.clone();
+    settings.webdav_remote_path = remote_path.trim().to_string();
+    let _ = state.core.store.save_settings(settings).await;
+    let raw = solis_core::webdav_sync::pull_backup(&state.core.client, &url, &username, &password, &remote_path)
+        .await
+        .map_err(|e| e.to_string())?;
+    let summary = state
+        .core
+        .store
+        .import_backup_json(&raw)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(summary)
 }
 
 #[tauri::command]
@@ -4198,6 +4297,12 @@ sync_all_drive_cookies_to_desktop_disk(data_dir, &startup_cookies);
             player_set_audio_track,
             player_set_subtitle_track,
             player_set_aspect_mode,
+            player_set_audio_passthrough,
+            player_set_audio_delay,
+            player_set_sub_delay,
+            player_set_shader_preset,
+            webdav_sync_push,
+            webdav_sync_pull,
             player_load_external_subtitle,
             open_in_external_player,
             open_in_external_downloader,

@@ -1333,7 +1333,7 @@ impl MpvHost {
         inst.set_prop_flag("pause", false);
         inst.set_prop_double("volume", settings.default_volume.clamp(0.0, 200.0));
         inst.set_prop_double("speed", settings.default_speed.clamp(0.25, 4.0));
-        Self::apply_aspect_to_inst(inst, &settings.default_aspect_mode);
+        Self::apply_aspect_to_inst(inst, &settings.default_aspect_mode); inst.set_prop_str("audio-spdif", if settings.audio_passthrough { "ac3,eac3,dts,dts-hd,truehd" } else { "" });
         if let Some(key) = decryption_key.map(str::trim).filter(|s| !s.is_empty()) {
             inst.set_prop_str("demuxer-lavf-o", &format!("extension_picky=0,decryption_key={key}"));
         } else {
@@ -1523,6 +1523,78 @@ impl MpvHost {
             Self::apply_aspect_to_inst(inst, &normalized);
         }
         Ok(normalized)
+    }
+
+    pub fn set_audio_passthrough(&self, enabled: bool) -> Result<bool> {
+        let mut guard = self.inner.lock().unwrap();
+        guard.settings.audio_passthrough = enabled;
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_str("audio-spdif", if enabled { "ac3,eac3,dts,dts-hd,truehd" } else { "" });
+        }
+        Ok(enabled)
+    }
+
+    pub fn set_audio_delay(&self, secs: f64) -> Result<f64> {
+        let clamped = secs.clamp(-10.0, 10.0);
+        let guard = self.inner.lock().unwrap();
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_double("audio-delay", clamped);
+        }
+        Ok(clamped)
+    }
+
+    pub fn set_sub_delay(&self, secs: f64) -> Result<f64> {
+        let clamped = secs.clamp(-10.0, 10.0);
+        let guard = self.inner.lock().unwrap();
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_double("sub-delay", clamped);
+        }
+        Ok(clamped)
+    }
+
+    pub fn set_shader_preset(&self, preset: &str, shaders_dir: &std::path::Path) -> Result<String> {
+        let files: &[&str] = match preset {
+            "anime4k_a" => &[
+                "Anime4K_Clamp_Highlights.glsl",
+                "Anime4K_Restore_CNN_M.glsl",
+                "Anime4K_Upscale_CNN_x2_M.glsl",
+            ],
+            "anime4k_b" => &[
+                "Anime4K_Clamp_Highlights.glsl",
+                "Anime4K_Restore_CNN_Soft_M.glsl",
+                "Anime4K_Upscale_CNN_x2_M.glsl",
+            ],
+            "fsrcnnx" => &["FSRCNNX_x2_8-0-4-1.glsl"],
+            _ => &[],
+        };
+        let normalized = if files.is_empty() { "off".to_string() } else { preset.to_string() };
+        let paths: Vec<String> = files
+            .iter()
+            .map(|name| shaders_dir.join(name))
+            .filter(|p| p.is_file())
+            .map(|p| p.to_string_lossy().to_string())
+            .collect();
+        if normalized != "off" && paths.is_empty() {
+            return Err(anyhow!("尚未安装 GLSL 超分着色器插件，请在设置 -> 运行组件中点击一键安装"));
+        }
+        let joined = paths.join(";");
+        let mut guard = self.inner.lock().unwrap();
+        guard.settings.shader_preset = normalized.clone();
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_str("glsl-shaders", &joined);
+        }
+        Ok(normalized)
+    }
+
+    pub fn apply_ytdlp_path(&self, ytdlp_exe: &std::path::Path) {
+        if !ytdlp_exe.is_file() {
+            return;
+        }
+        let guard = self.inner.lock().unwrap();
+        if let Some(inst) = guard.instance.as_ref() {
+            inst.set_prop_str("ytdl", "yes");
+            inst.set_prop_str("script-opts", &format!("ytdl_hook-ytdl_path={}", ytdlp_exe.display()));
+        }
     }
 
     pub fn add_external_subtitle(&self, path: &str) -> Result<()> {
