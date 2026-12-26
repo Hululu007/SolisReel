@@ -1182,7 +1182,7 @@ pub async fn resolve_play(client: &Client, source: &SourceSite, raw_url: &str) -
     match source.source_type.as_str() {
         "emby" | "jellyfin" => emby_resolve_play(source, raw_url).await,
         "webdav" => webdav_resolve_play(client, source, raw_url).await,
-        "plex" => crate::plex::resolve_play(client, source, raw_url).await,
+        "plex" => crate::plex::resolve_play(source, raw_url).await,
         other => Err(anyhow!("未知媒体库类型: {other}")),
     }
 }
